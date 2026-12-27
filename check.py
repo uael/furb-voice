@@ -49,6 +49,7 @@ class Speech(http.server.BaseHTTPRequestHandler):
   """Writes down the next of `texts` for each piece of sound, and reads a text aloud as a tone, a second for 15 letters."""
   def do_POST(self):
     asked, on = json.loads(self.rfile.read(int(self.headers["Content-Length"]))), self.server
+    if no := on.no and on.no.pop(0): return self.send_error(no)
     if "input" in asked:
       on.read.append(asked)
       return self.gives(b"\0\x10\0\xf0" * (800 * len(asked["input"])), "audio/pcm;rate=24000")
@@ -68,7 +69,7 @@ class Speech(http.server.BaseHTTPRequestHandler):
 class Talk(World):
   def __init__(self, browser, replies, plant=("", "")):
     self.browser, self.page, self.speech = browser, None, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Speech)
-    self.speech.texts, self.speech.heard, self.speech.read, self.speech.slow = [], [], [], 0
+    self.speech.texts, self.speech.heard, self.speech.read, self.speech.no, self.speech.slow = [], [], [], [], 0
     threading.Thread(target=self.speech.serve_forever, daemon=True).start()
     with socket.create_server(("127.0.0.1", 0)) as free: self.port = free.getsockname()[1]
     self.kit = kit = shutil.copytree(HERE, pathlib.Path(tempfile.mkdtemp(), "voice"), ignore=shutil.ignore_patterns(".git", "check.py", "try.py"))
@@ -81,7 +82,8 @@ class Talk(World):
     (self.at / "u/.cache/furb-voice").symlink_to(CACHE)
     self.env |= {"UV_CACHE_DIR": str(CACHE.parent / "uv"), "UV_PYTHON_INSTALL_DIR": str(pathlib.Path.home() / ".local/share/uv/python"), "OPENROUTER_API_KEY": "none"}
     for one in replies: self.step("model " + one)
-  def dies(self): subprocess.run(["pkill", "-9", "-f", f"{self.home}/kits/voice/voice.py"])
+  def server(self): return subprocess.run(["lsof", "-ti", f"tcp:{self.port}", "-sTCP:LISTEN"], capture_output=True, text=True).stdout.split()  # its path names no home
+  def dies(self): subprocess.run(["kill", "-9", *self.server()])
   def end(self):
     self.dies()  # it begins a daemon that is gone
     own = subprocess.run(["uv", "python", "find", "--script", self.home / "kits/voice/voice.py"], env=self.env, capture_output=True, text=True).stdout
@@ -245,8 +247,10 @@ def voices(w):
 
 @story("self.pays(model, usd)", "pass", 'say("Good.")')
 def cost(w):
-  """He sees what all of it cost, and a quiet costs nothing"""
+  """He sees what all of it cost, and where he fills an empty account, which loses no word. A quiet costs nothing"""
+  w.speech.no = [402, 402, 0, 503]
   w.says("Count all the files of the project.")
+  w.sees("openrouter.ai/settings/credits")
   w.sees("Good.")
   w.page.click("#set")
   w.sees("cost $0.75", "#sheet")

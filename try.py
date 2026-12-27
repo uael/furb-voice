@@ -5,7 +5,7 @@
 
 FURB_ROOT=<furb> uv run -q try.py [case or story]..     With no name all cases here.
 FURB_ACCOUNTS=<a furb.toml with an account> uv run -q try.py real      A talk in French with a real model, for a person to judge. Its speech has stand-ins, so only the model is paid."""
-import base64, contextlib, os, pathlib, subprocess, sys, time, urllib.request
+import base64, contextlib, os, pathlib, subprocess, sys, time
 import check
 from check import chromium, LONG, play, STORIES, Talk, WAITS, story, sound
 from playwright.sync_api import sync_playwright
@@ -89,17 +89,15 @@ def still(w):
   w.until(lambda: w.read() == ["I am here."], 30, "he hears nothing more")
   assert w.page.evaluate("socket === line"), "he was heard on a new line alone"
 
-@story("while texts() == old or", "while True or", 'say("Good.")')
+@story("== old or talk", "!= 0 or talk", 'say("Good.")')
 def newer(w):
   """A new text of the page runs between two calls, and never within one"""
-  gets = lambda: urllib.request.urlopen(f"http://127.0.0.1:{w.port}/").read().decode()
   with (w.home / "kits/voice/voice.py").open("a") as file: file.write("\n# a new line\n")
-  server = lambda: subprocess.run(["pgrep", "-f", f"python.*{w.home}/kits/voice/voice.py"], capture_output=True, text=True).stdout.split()
-  before = server()
+  before = w.server()
   time.sleep(6)
-  assert before == server(), "the server ended in a call"
+  assert before == w.server(), "the server ended in a call"
   w.page.click("#end")
-  w.until(lambda: server() and not {*before} & {*server()} and w.stands() and gets(), 60, "the older server serves on")
+  w.until(lambda: w.server() and not {*before} & {*w.server()}, 60, "the older server serves on")
 
 @story("nod or echo or", "nod or", 'say("It is red in the front of the shop, and it is blue in the back of it, as I saw this morning. Which one do you want?")', 'say("So it is blue.")')
 def echo(w):
@@ -164,10 +162,11 @@ def whole(w):
 
 @story('"Tailscale-User-Login" not in request.headers', "False")
 def takeover(w):
-  """A probe on this machine takes no call that a phone holds"""
-  with contextlib.suppress(check.ConnectionClosed), check.connect(f"ws://127.0.0.1:{w.port}/live?client=probe&page=9&call=1&epoch=&got=0") as probe:
-    for _ in range(9): probe.recv(timeout=20)
-  w.page.wait_for_timeout(3000)
+  """Neither a probe on this machine nor a window that dials again takes the call that a newer one holds"""
+  for epoch, head in ("", {}), ("old", {"Tailscale-User-Login": ""}):
+    with contextlib.suppress(check.ConnectionClosed), check.connect(f"ws://127.0.0.1:{w.port}/live?client=probe&page=9&call=1&epoch={epoch}&got=0", additional_headers=head) as probe:
+      for _ in range(9): probe.recv(timeout=20)
+    w.page.wait_for_timeout(3000)
   assert "another window" not in w.page.inner_text("#feed"), "the probe took his call"
   w.sees("Listening", "#state")
 

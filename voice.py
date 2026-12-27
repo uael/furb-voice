@@ -11,6 +11,7 @@ from aiohttp import web
 from transformers import WhisperFeatureExtractor
 
 HERE, HOME, SESSION = pathlib.Path(__file__).parent, pathlib.Path(os.environ["FURB_HOME"]), os.environ["FURB_SESSION"]
+PAGE = (HERE / "page.html").read_text()  # its folder can go while it runs
 KEPT = HOME / "voice"
 SOUND, EVENT, BEHIND = 0, 1, 2
 MARIE, INWORLD = "mistralai/voxtral-mini-tts-3-1", "inworld/inworld-tts-2-flash"
@@ -18,7 +19,8 @@ VOICES = {"Marie": (MARIE, "fr_marie_neutral"), "Marie, happy": (MARIE, "fr_mari
   "Hélène": (INWORLD, "Hélène"), "Camille": (INWORLD, "Camille"), "Chloé": (INWORLD, "Chloe"), "Céleste": (INWORLD, "Celeste")}
 MODELS = ["https://github.com/k2-fsa/sherpa-onnx/releases/download/" + one for one in ("asr-models/silero_vad.onnx", "speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx")] + ["https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/smart-turn-v3.2-cpu.onnx"]
 HOST = "https://openrouter.ai/api/v1"
-QUIET = 0.8  # ends a piece, and his turn, or 3.5 s in the middle of a phrase. The voice waits longer, 1.4 s when his own says that he finished, else 2.2 s: of 35 pieces that sounded finished he went on after 17
+WANTS = {401: "OpenRouter gets no key: type /login openrouter in furb", 402: "Your account of OpenRouter is empty: fill it at openrouter.ai/settings/credits"}
+QUIET = 0.8  # ends a piece
 OPEN = re.compile(r"(\.\.\.|…|,|\b(euh|hum|et|mais|que|qui|de|du|des|le|la|les|un|une|donc|alors|pour|si|ou|parce|a|en|dans|avec|je|tu|il|ce|mon|ma|um|uh|and|but|the|an|to|of|so|because|or|if|with|my)\W*)$", re.I)
 UNDONE = re.compile(r"undo|for good|delet|remov|irrevers|\bpay|supprim|effac|définiti", re.I)
 NODS = set("oui ouais ok okay d accord voila mm mmh mhm ah bon tres bien super parfait exact yes yeah yep right sure good of course".split())
@@ -142,7 +144,7 @@ class Speech:
     for n in itertools.count(1):
       try: return await work()
       except (aiohttp.ClientError, OSError, TimeoutError) as no:
-        if n == 2: self.talk.phone.tell("error", text=f"The models of speech do not answer. What you say is kept, and it is tried again: {no}")
+        if n == 2: self.talk.phone.tell("error", text=f"{WANTS.get(getattr(no, 'status', 0)) or f'The models of speech do not answer: {no}'}. Nothing is lost: it is tried again.")
         await asyncio.sleep(min(2 ** n, 60))
   async def writes(self, pcm):
     with wave.open(out := io.BytesIO(), "wb") as file:
@@ -160,7 +162,11 @@ class Speech:
   async def reads(self, text, name, pace=1):
     """The sound of a text, as (samples, rate) while it comes. A pace needs the whole of it."""
     model, voice = VOICES.get(name) or VOICES["Marie"]
-    got = await self.surely(lambda: self.ask("/audio/speech", model=model, voice=voice, input=text, response_format="pcm"))
+    async def work():
+      got = await self.ask("/audio/speech", model=model, voice=voice, input=text, response_format="pcm")
+      if got.status not in (200, 400, 403, 404): got.raise_for_status()
+      return got
+    got = await self.surely(work)
     async with got:
       if got.status != 200: raise ValueError(f"The voice cannot speak: {got.status} {(await got.text())[:200]}")
       asyncio.create_task(self.price(model, got.headers.get("X-Generation-Id")))
@@ -447,15 +453,15 @@ class Talk:
   async def live(self, request):
     """The line to a phone, which the page and the iPhone app speak.
 
-    ?client names the phone for good, page this window of it. With call=1 it takes the call, with the epoch and got of its last line, but one of this machine takes none that another window holds. With raw=1 sound is plain 16 bits, else IMA ADPCM, low half first, behind its first sample and its index.
+    ?client names the phone for good, page this window of it. With call=1 it takes the call, with the epoch and got of its last line, but none that another window holds with an epoch, or from this machine. With raw=1 sound is plain 16 bits, else IMA ADPCM, low half first, behind its first sample and its index.
     A packet, both ways: its number (uint32), its kind (a byte) and its bytes. 0 is sound, 16 kHz from the phone and at the rate of the last `item` to it, 1 an event in JSON, 2 sound with more behind it. Each side keeps a packet until {"ack": number}, and says it again on the next line. The numbers to the phone begin anew with each epoch.
     To the phone, for this moment: ready (epoch, got, voices, all), life, works (owes), late, beat. As events: hears, goes (it was no word), writes, words, sent, waits, beside, furb (n, text), item (rate), rests, cut (n, left: so many letters were not heard), error.
     From the phone: {"ack": n, "left": seconds that wait to sound}, and the events voice, stop, done, mine (the text of a beside), all. The code 4000 says that another window took the call."""
     socket, given, phone, got = web.WebSocketResponse(max_msg_size=1 << 20), request.query, self.phone, "got " + request.query["client"]
     await socket.prepare(request)
     await socket.send_json({"is_": "ready", "epoch": phone.epoch, "got": self.kept.get(got, 0), "voices": [*VOICES], "all": bool(self.kept.get("all"))})
-    if "call" in given and phone.socket and given["page"] != phone.page and "Tailscale-User-Login" not in request.headers:
-      await socket.close(code=4000)  # a probe on this machine ended a call in the middle of an answer
+    if "call" in given and phone.socket and given["page"] != phone.page and (given["epoch"] or "Tailscale-User-Login" not in request.headers):
+      await socket.close(code=4000)
       return socket
     if "call" in given:
       if phone.socket: asyncio.create_task(phone.socket.close(code=1000 if phone.page == given["page"] else 4000))
@@ -539,17 +545,18 @@ class Site:
     if host.partition(":")[0] not in ("127.0.0.1", "localhost", self.name) or head.get("Origin", "//" + host).partition("//")[2] != host or ("X-Forwarded-For" in head or login) and login != (self.owner or None):
       raise web.HTTPForbidden(text="Only the page of this server may talk here, for the owner of this machine.")
     return await handler(request)
-  async def page(self, _): return web.Response(text=(HERE / "page.html").read_text().replace("{{voices}}", "".join(f"<option>{one}</option>" for one in VOICES)), content_type="text/html", headers={"Cache-Control": "no-store"})
+  async def page(self, _): return web.Response(text=PAGE.replace("{{voices}}", "".join(f"<option>{one}</option>" for one in VOICES)), content_type="text/html", headers={"Cache-Control": "no-store"})
 
 def code(url):
   rows = [[1 - bit for bit in row] for row in segno.make(url, error="l").matrix_iter(border=2)]
   return "\n".join("".join(" ▀▄█"[high + 2 * low] for high, low in zip(*two)) for two in itertools.zip_longest(rows[::2], rows[1::2], fillvalue=[0] * len(rows)))
 
 async def newer(talk):
-  """A new text or port counts once no phone is there: the agent begins the server again."""
-  texts = lambda: [talk.settings["kits.voice.port"], *(one.stat().st_mtime for one in (HERE / "voice.py", HERE / "page.html"))]
-  old = texts()
-  while texts() == old or talk.phone.socket or talk.pieces: await asyncio.sleep(2)
+  """A new text or port counts once no phone is there: the agent begins the server again. What is new stands in the kit."""
+  kit = HOME / "kits/voice"
+  texts = lambda at: [talk.settings["kits.voice.port"], *((at / one).read_bytes() for one in ("voice.py", "page.html"))]
+  old = texts(HERE)
+  while texts(kit if (kit / "page.html").exists() else HERE) == old or talk.phone.socket or talk.pieces: await asyncio.sleep(2)
   os._exit(0)
 
 async def main():
