@@ -246,12 +246,13 @@ class Talk:
     pcm, turn = cut(piece.start), floats(cut(self.pieces[0].start))
     text, piece.sure, voice = await asyncio.gather(self.speech.writes(pcm), asyncio.to_thread(self.ears.ended, turn), asyncio.to_thread(self.ears.voice, floats(pcm)))
     other = self.other(floats(pcm), voice)
-    nod = not (said := words(text)) or piece.amid and NODS.issuperset(said)
+    said = words(text)
+    nod = not (left := self.meant(text)) or piece.amid and NODS >= left
     run = difflib.SequenceMatcher(None, said, piece.echo, False).find_longest_match().size
     echo = run > 2 and run > 0.7 * len(said)  # the voice itself, which a loudspeaker brings back. One or two words of it can be his answer
     if nod or echo or other and not self.kept.get("all"):
       self.pieces.remove(piece)
-      if not nod: self.phone.tell("beside", text=text)
+      if said and not (nod and left): self.phone.tell("beside", text=text)
       if not self.hears_him:
         self.phone.tell("goes")
         if self.until > self.broke: self.until += clock() - self.broke
@@ -260,6 +261,8 @@ class Talk:
     piece.text = text
     self.phone.tell("words", text=text)
     if self.speaks: self.phone.tell("hears")
+
+  def meant(self, text): return {*words(text)} - {*words(self.settings["kits.voice.ignored"])}
 
   def other(self, sound, voice):
     """Whether somebody beside him said it: far from his voice and faint. His long and loud pieces teach his voice, and some that are far teach it anew."""
@@ -473,9 +476,10 @@ class Talk:
       self.phone.tell("goes")
     if "all" in event: self.kept["all"] = event["all"]
     if "mine" in event:
-      self.kept["mine"] = None
+      if self.meant(event["mine"]): self.kept["mine"] = None
+      self.hurry = True
       self.pieces.append(types.SimpleNamespace(start=self.base, end=self.base, text=event["mine"], sure=1))
-    self.hurry = self.hurry or "mine" in event or "done" in event and bool(self.pieces or self.speaks)
+    self.hurry |= "done" in event and bool(self.pieces or self.speaks)
 
   async def live(self, request):
     """The line to a phone, which the page and the iPhone app speak.

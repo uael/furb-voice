@@ -12,14 +12,14 @@
 | News of the others | After ten minutes with no word of his, in one `say()` | 88. Only when he asks (0): after twenty minutes he had none. Each as it comes (35): it cuts in |
 | Who takes a call that a phone holds | A tap on another phone or page through Tailscale, and none of this machine | 86. Whoever joins (0): a probe ended a call |
 | What a word of his does while the voice speaks | Any speech pauses it, a nod lets it go on, another word ends it. Near its first and last second and after a question a nod is an answer | 86. Each word ends it (40): who listens nods |
-| Whose words count | His alone: a voice far from his, with under half of his level, shows on the page and goes nowhere until he taps it | 85. By the voice alone (40): two came as near as his own |
+| Whose words count | His alone: a voice far from his, with under half of his level, or a name that he calls beside it, shows on the page and goes nowhere until he taps it | 85. By the voice alone (40): two came as near as his own |
 | What counts as the voice itself, which a loudspeaker brings back | A run of more than two words that just sounded, over 0.7 of what was heard, and nothing once a question sounded | 88. How many of his words stand in the answer (0): his choice between two things went nowhere. No filter (80): a page whose `<audio>` does not play hears itself |
 | What he hears of an answer that broke off | What still matters after his new words, said anew by `voice`. In a new call the rest from the phrase that was cut | 92. Nothing (0): he missed it. All again (0): refused |
-| What tells of work, and of an answer that takes long | Light runs around the logo, and two low notes sound after 8 s, then more and more rarely | 90. Nothing, as ChatGPT (75): in a pocket he cannot tell work from a dead line. A hand that types (0): refused by ear. A sentence (0): paid |
-| Whose voice it is, and how fast | The settings `voice` and `pace`. Marie is asked again when she cannot speak | 92. Another voice steps in (0): refused by ear. One for each phone (30): the agent cannot change it |
+| What tells of work, and of an answer that takes long | Light runs around the logo, and two low notes sound after 8 s, then more and more rarely | 90. Nothing, as ChatGPT (75): in a pocket he cannot tell work from a dead line. A sentence (0): paid |
+| Whose voice it is, and how fast | The settings `voice` and `pace`. Marie is asked again when she cannot speak | 92. One for each phone (30): the agent cannot change it |
 | A lost connection | The page keeps each packet until the server has it. A phone that said nothing for 12 s is gone until its next word | 90. It counts as there (30): the answer is read to nobody |
 | What his account of OpenRouter lacks | The page and `/voice` ask `/credits`, which is free, and say it before he speaks | 85. The talk alone (50): his first sentence waits |
-| The model | `opus/low`: its first `say()` came 0.8 s after the first byte | 88. `sonnet/low` (60) thought for 2.3 s |
+| The model | `opus/low`: its first `say()` came 0.8 s after the first byte | 88. `sonnet/low` (60): 2.3 s |
 
 - An echo, a car or a lock shows on his phone alone.
 - A case about a wait goes on at an event, since a busy Mac moves seconds.

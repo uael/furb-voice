@@ -21,7 +21,7 @@ def taps(w):
   time.sleep(10)  # as long as all of it would take: else he would seem to have heard it
   w.says("Now tell me what you do.")
   w.sees("I stop.")
-  assert 'voice, he cut you before: "' in str(w.asks()[-1]["history"])
+  assert 'voice, he cut you before: "' in w.past()
 
 @story('" ".join(one.text for one in self.pieces), "voice"', 'self.pieces[-1].text, "voice"', 'say("That is much.")')
 def long(w):
@@ -69,17 +69,17 @@ def pieces(w):
   w.sees("Both.", seconds=30)
   (w.folder / "one").touch()
   time.sleep(5)
-  assert w.read() == ["Both."], w.read()
+  assert w.read() == ["Both."]
 
 @story("phone.socket, phone.seen = socket, clock()", "phone.seen = clock()", 'say("I am here.")')
 def still(w):
   """His phone says nothing for so long that the server takes it for gone, and the connection stands. Then he speaks, and he hears the answer"""
   w.page.evaluate("void (window.line = socket, window.sends = WebSocket.prototype.send, WebSocket.prototype.send = () => {})")
   time.sleep(15)
-  w.page.evaluate("void (WebSocket.prototype.send = window.sends)")
+  w.page.evaluate("void (WebSocket.prototype.send = window.sends, seen = Infinity)")
   w.says("Are you still there with me?")
   w.until(lambda: w.read() == ["I am here."], 30, "he hears nothing more")
-  assert w.page.evaluate("socket === line"), "he was heard on a new line alone"
+  assert w.page.evaluate("socket === line")
 
 @story("== old or talk", "!= 0 or talk", 'say("Good.")')
 def newer(w):
@@ -100,12 +100,12 @@ def echo(w):
   w.speech.texts.reverse()
   w.sees("Speaking", "#state")
   w.page.evaluate("one => speak(one)", back)
-  w.sees("Another voice, not sent: “It is red in the front")
+  w.sees("not sent: “It is red in the front")
   w.sees("Listening", "#state")
   w.says("It is blue in the back.")
   w.sees("So it is blue.")
-  w.until(lambda: len(w.read()) == 2, 9, "his answer brings nothing")
-  assert "front of the shop." not in w.given() and w.given().count("It is blue in the back.") == 1, w.given()[-600:]
+  w.reads(1)
+  assert "front of the shop." not in w.given() and w.given().count("It is blue in the back.") == 1
 
 def rest(w): return 0.4 < len(w.read()[1]) / len(w.read()[0]) < 0.9
 LEFT = "self.begun = row, ", "self.begun = 0, "
@@ -118,14 +118,14 @@ def ends(w):
   w.page.click("#end")
   time.sleep(2)
   w.page.click("#main")
-  w.until(lambda: len(w.read()) > 1, 20, "he hears no rest")
-  assert rest(w), w.read()
+  w.reads(1)
+  assert rest(w)
   w.listens(40)
   w.page.click("#end")
   time.sleep(2)
   w.page.click("#main")
   time.sleep(5)
-  assert len(w.read()) == 2, w.read()
+  assert len(w.read()) == 2
 
 @story(*LEFT, LONG)
 def again(w):
@@ -134,8 +134,8 @@ def again(w):
   w.counts()
   time.sleep(8)
   w.dies()
-  w.until(lambda: len(w.read()) > 1, 60, "he hears no rest")
-  assert w.page.inner_text("#feed").count("There are forty two") == 1 and rest(w), w.read()
+  w.reads(1, 60)
+  assert w.page.inner_text("#feed").count("There are forty two") == 1 and rest(w)
 
 @story("self.left(unsent)", 'self.left(said["left"] + unsent)', LONG)
 def whole(w):
@@ -147,7 +147,7 @@ def whole(w):
   w.line(True)
   w.sees("Listening", "#state", 60)
   time.sleep(5)
-  assert len(w.read()) == 1, w.read()
+  assert len(w.read()) == 1
 
 @story('"Tailscale-User-Login" not in request.headers', "False")
 def takeover(w):

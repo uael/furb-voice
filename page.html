@@ -346,7 +346,7 @@ function draft(now, text = "") {
   now.draft = add("you draft", `${now.words}…`, now.draft);
 }
 function beside(text) {
-  const one = add("beside", `Another voice, not sent: “${text}”`), mine = document.createElement("button");
+  const one = add("beside", `For somebody else, not sent: “${text}”`), mine = document.createElement("button");
   mine.textContent = "It was me, send it";
   mine.onclick = () => { one.remove(); tell({ mine: text }); };
   one.append(mine);

@@ -109,7 +109,7 @@ class Talk(World):
     """He opens the page and taps."""
     self.step("begin voice")
     self.step("run voice()")
-    self.until(self.stands, 60, "the server never stands")
+    self.until(self.stands, 60, "no server")
     self.page = self.browser.new_page()
     self.page.add_init_script(MIC)
     self.page.goto(f"http://127.0.0.1:{self.port}")
@@ -139,9 +139,11 @@ class Talk(World):
     self.page.evaluate("call.mic.getTracks()[0].onmute()")
     self.sees("A phone call", "#now")
     self.page.click("#main")
-  def line(self, stands): self.until(lambda: self.page.evaluate("Boolean(on)") == stands, 60, f"the line is never {'there' if stands else 'gone'}")
+  def line(self, stands): self.until(lambda: self.page.evaluate("Boolean(on)") == stands, 60, f"the line is not {stands}")
   def read(self): return [one["input"] for one in self.speech.read]
+  def reads(self, more, seconds=20): self.until(lambda: len(self.read()) > more, seconds, "no more is read aloud")
   def cues(self): return self.page.evaluate("cues")
+  def past(self): return str(self.asks()[-1]["history"])
 
 def chromium(on):
   """With no sound output of this Mac, where many plays slow the clock of a page."""
@@ -160,7 +162,7 @@ def cuts(w):
   time.sleep(3)
   w.says("Stop now, that is enough for today.")
   w.sees("I stop.")
-  missed = str(w.asks()[-1]["history"]).rpartition("he cut you before: ")[2]
+  missed = w.past().rpartition("he cut you before: ")[2]
   assert missed.startswith('"TheStoryOfEachOne') and "forty two" not in missed, missed
   moments = [json.loads(row)[1] for row in (w.home / "voice/moments.jsonl").read_text().splitlines()]
   assert moments[:7] == ["hears", "writes", "cut", "words", "sent", "furb", "item"], moments
@@ -170,20 +172,23 @@ def end(w):
   """He cuts in at the last words of an answer: the agent is told of nothing that he did not hear"""
   sound(stop := "Stop now, that is enough for today.")  # made before, so it begins at once
   w.counts()
-  w.until(lambda: 0 < json.loads((w.home / "voice/kept").read_text()).get("begun", [0, 0])[1] < 29, 60, "it never comes to its last words")
+  w.until(lambda: 0 < json.loads((w.home / "voice/kept").read_text()).get("begun", [0, 0])[1] < 29, 60, "no last words")
   w.says(stop)
   w.sees("I stop.")
-  assert "he cut you before:" not in str(w.asks()[-1]["history"])
+  assert "he cut you before:" not in w.past()
 
-@story("NODS.issuperset(said)", "False", LONG)
+@story(' - {*words(self.settings["kits.voice.ignored"])}', "", LONG)
 def nod(w):
-  """A nod does not cut the voice"""
+  """A nod does not cut the voice, nor does the name of his dog"""
+  w.step('set kits.voice.ignored "Rex"')
   w.counts()
   time.sleep(3)
-  w.says("Yes, okay.")
+  w.says("Rex! Yes, okay.")
   w.until(lambda: len(w.speech.heard) == 2, 9, "the nod is not heard")
   w.listens(40)
-  assert not w.page.query_selector("#feed span") and "okay" not in w.page.inner_text("#feed"), "the nod cut the voice"
+  assert not w.page.query_selector("#feed span") and "okay" not in w.page.inner_text("#feed")
+  w.says("Rex! Rex! Rex!")
+  w.sees("not sent: “Rex")
 
 @story("quiet = 3.5", "quiet = 0.8", 'say("I look.")')
 def pause(w):
@@ -204,9 +209,9 @@ BUILD = 'say("I look.")\n' + WAITS.format("built") + 'say("The build is done.")'
 def overtaken(w):
   """A build ends while the model works on his next words."""
   w.says("Look at the build of today.")
-  w.until(w.read, 20, "nothing is read")  # his next word ends what is not
+  w.reads(0)  # his next word ends what is not
   w.says("And tell me what time it is.")
-  w.until(lambda: (w.folder / "noon.waits").exists(), 20, "the model is not asked")
+  w.until(lambda: (w.folder / "noon.waits").exists(), 20, "no ask")
   (w.folder / "built").touch()
 
 @story("(n in self.aside, n)", "n", *BUILD)
@@ -215,36 +220,37 @@ def behind(w):
   overtaken(w)
   w.sees("The build is done.")
   (w.folder / "noon").touch()
-  w.until(lambda: len(w.read()) == 3, 30, "not all is read aloud")
-  assert w.read() == ["I look.", "It is noon.", "The build is done."], w.read()
+  w.reads(2, 30)
+  assert w.read() == ["I look.", "It is noon.", "The build is done."]
 
-@story("self.last if self.asked else clock()", "clock()", WAITS.format("one") + 'say("I ask the shop.")\nred = ask(str, "How many tests are red?", "shop")', WAITS.format("two") + 'answer("Three are red.", [*asks][-1])', 'say("The shop says that three are red.")', "pass")
+@story('kind == "ask" and', "0 and", WAITS.format("one") + 'say("I ask the shop.")\ntry: ask(str, "How many tests are red?", "shop")\nexcept Refused: ask(str, str(history), "shop")', WAITS.format("two") + 'answer("Three are red.", [*asks][-1])', 'say("The shop says that three are red.")', "pass")
 def late(w):
-  """What he says to another session goes there, and the answer comes by itself. He hears that the voice or the shop takes long, and nothing once his words need no answer"""
+  """What he says to another session goes there in his words, and the answer comes by itself. He hears that the voice or the shop takes long, and nothing once his words need no answer"""
   late = lambda: w.cues().count("late")
   w.step("begin shop")
   w.says("Ask the shop how many tests are red.")
-  w.until(late, 15, "no sound says that the voice takes long")
+  w.until(late, 15, "no sound for the voice")
   (w.folder / "one").touch()
   w.sees("I ask the shop.")
   w.sees("shop is at work", "#now")
   before = late()
-  w.until(lambda: late() > before, 15, "no sound says that the shop takes long")
+  w.until(lambda: late() > before, 15, "no sound for the shop")
   (w.folder / "two").touch()
   w.sees("three are red", seconds=30)
   w.says("Thank you for that.")
-  w.until(lambda: "Thank you" in w.given(), 20, "the model is not asked")
+  w.until(lambda: "Thank you" in w.given(), 20, "no ask")
   time.sleep(1)
   before = late()
   time.sleep(6)
-  assert late() == before, "it sounds as if he still waited"
+  assert late() == before
+  w.step("holds furb log shop | grep 'Ask the shop how'")
 
 @story("sign = 2.5 * long\n", "sign = long\n", WAITS.format("one"))
 def calm(w):
   """While others work he hears next to nothing: a low, soft sound now and then, and a long quiet between two"""
   w.page.evaluate(EAR)
   w.says("Ask the shop how many tests are red.")
-  w.until(lambda: "late" in w.cues(), 15, "no sound says that it takes long")
+  w.until(lambda: "late" in w.cues(), 15, "no sound")
   w.page.evaluate("ear.length = 0")
   time.sleep(10)
   parts = w.page.evaluate("ear")
@@ -278,10 +284,10 @@ def news(w):
   w.step('in shop: run say("The door has its red now.")')
   time.sleep(5)
   w.page.click("#main")
-  w.until(lambda: len(w.read()) > 1, 20, "he hears no news")
-  assert "shop rests: The door has its red now." in str(w.asks()[-1]["history"]), str(w.asks()[-1]["history"])[-900:]
+  w.reads(1)
+  assert "shop rests: The door has its red now." in w.past()
   time.sleep(9)
-  assert len(w.read()) == 2, w.read()
+  assert len(w.read()) == 2
 
 @story("self.file.write(pcm)", "0", 'say("I note all of it.")', 'say("You are back.")')
 def lost(w):
@@ -292,7 +298,7 @@ def lost(w):
   w.dies()
   w.kill()
   w.sees("I note all of it.", seconds=60)
-  assert w.given().count(text) == 1 and w.page.inner_text("#feed").count(text) == 1, w.given()[-600:]
+  assert w.given().count(text) == 1 and w.page.inner_text("#feed").count(text) == 1
   long = sum(len(one) for one in w.speech.heard) / len(sound(text))
   assert long > 0.95, f"only {long:.0%} of his sound was heard"
   assert {"lost", "back", "taken"} <= {*w.cues()}, w.cues()
@@ -319,7 +325,7 @@ def half(w):
   assert w.server() == before, "the server ended"
   w.sees("All are green.", seconds=60)
   w.dies()  # it began the furb of now, since nobody else was there
-  w.until(lambda: w.server() not in ([], before), 60, "no server comes again")
+  w.until(lambda: w.server() not in ([], before), 60, "no server")
   assert not (said := [one for one in w.home.glob("sessions/*/jobs/*/out") if "still runs after its end" in one.read_text(errors="replace")]), f"furb is a part of the server: {said[0].read_text(errors='replace')[-200:]}"
 
 @story("echo or other and not", "echo or False and not", 'say("Good.")', 'say("It was you.")', 'say("All may talk.")')
@@ -328,7 +334,7 @@ def beside(w):
   w.says("Today I want to look at all the open work, and", "then we choose together what has to come first of it, and", "tomorrow morning we begin with the largest part.")
   w.sees("Good.")
   w.says("Did somebody see where my red coat is?", by=OTHER, loud=0.2)
-  w.sees("Another voice, not sent: “Did somebody")
+  w.sees("not sent: “Did somebody")
   w.page.click("text=It was me")
   w.sees("It was you.")
   w.page.click("#set")
@@ -342,10 +348,10 @@ def voices(w):
   w.page.click("#set")
   w.page.select_option("#voice", "Camille")
   w.says(COUNT)
-  w.until(w.read, 20, "nothing is read")
+  w.reads(0)
   w.says("Please speak faster, and as Hélène.")
   w.sees("So it is faster")
-  w.until(lambda: len(w.speech.read) == 2, 9, "it is not read")
+  w.reads(1)
   assert [one["voice"] for one in w.speech.read] == ["Camille", "Hélène"], w.speech.read
   assert "Hélène" in (w.home / "furb.toml").read_text()
 
@@ -423,7 +429,7 @@ def road(w):
   w.says("Please count all the files of the", "project and of each kit.")
   w.sees("Hearing", "#state")
   w.step('in shop: run door = ask(str, "Which door?", "@people")')
-  w.until(lambda: len(w.read()) > 1, 30, "the question is not read aloud")
+  w.reads(1, 30)
   w.listens()
   time.sleep(2)
   w.dies()
@@ -431,9 +437,9 @@ def road(w):
   w.line(False)
   w.says("Take the blue one.")
   w.line(True)
-  w.until(lambda: len(w.read()) > 2, 40, "nothing says that the answer went")
+  w.reads(2, 40)
   time.sleep(4)
-  assert w.read() == ["I count them.", "The shop asks which door you want.", "The shop has it."], w.read()
+  assert w.read() == ["I count them.", "The shop asks which door you want.", "The shop has it."]
   w.step("holds furb log shop | grep blue")
 
 @story("final and held != said", "False", 'say("Which branch shall go?")', ANSWER.format("old"), 'say("The old branch is deleted for good, yes?")', ANSWER.format("old") + '\nsay("It is gone.")')
@@ -446,7 +452,7 @@ def undone(w):
   w.says("The old one.")
   w.sees("for good, yes?", seconds=30)
   w.step("holds ! furb log shop | grep -E 'ask[0-9]+ ended'")
-  w.until(lambda: len(w.read()) > 1, 20, "his choice is not read aloud")
+  w.reads(1)
   w.sees("Listening", "#state")
   w.says("Yes, that one.")
   w.sees("It is gone.", seconds=30)
@@ -458,12 +464,12 @@ def held(w):
   w.says("Please pause for a moment.")
   w.sees("The build is done.")
   w.phoned()
-  w.until(lambda: len(w.read()) > 1, 9, "nothing says that it still pauses")
+  w.reads(1)
   time.sleep(4)
   w.says("Now we can go on.")
-  w.until(lambda: len(w.read()) > 2, 20, "it does not go on")
-  assert w.read() == ["En pause.", "En pause.", "The build is done, so we go on."], w.read()
-  assert 'voice, paused, he cut you before: "The build is done.' in str(w.asks()[-1]["history"])
+  w.reads(2)
+  assert w.read() == ["En pause.", "En pause.", "The build is done, so we go on."]
+  assert 'voice, paused, he cut you before: "The build is done.' in w.past()
 
 @story('one["id"] == kept', 'one["name"] == "voice"')
 def named(w):

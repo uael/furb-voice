@@ -12,20 +12,26 @@ about = "The model that speaks with you. A fast one is best, since your session 
 title = "Voice"
 type = "Marie or Marie, happy or Marie, curious or Hélène or Camille or Chloé or Céleste"
 default = "Marie"
-about = "You can also change it on the page, or ask for another one during a call"
+about = "The page changes it too, or ask for another one in a call"
 
 [settings.pace]
 title = "Speed of the voice"
 type = "number"
 default = 1
 words = { "1" = "normal speed", "*" = "* times as fast" }
-about = "From 0.6 to 2. You can also ask for it during a call"
+about = "From 0.6 to 2, also by asking for it in a call"
 
 [settings.paused]
 title = "Paused"
 type = "text"
 default = ""
 about = "What it said when you asked for a pause. While this is set, it says nothing else"
+
+[settings.ignored]
+title = "Names it ignores"
+type = "text"
+default = ""
+about = "Such as that of your dog"
 
 [settings.port]
 title = "Port for your phone"
