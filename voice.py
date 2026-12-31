@@ -219,12 +219,13 @@ class Talk:
   def hears(self, pcm):
     self.sound, self.fed, vad = self.sound + pcm, clock(), self.ears.vad
     vad.accept_waveform(floats(pcm))
-    if vad.is_speech_detected() and not self.speaks:
-      self.speaks, self.broke = True, clock()
+    loud = vad.is_speech_detected() and abs(floats(self.sound[-9600:])).max() > (self.kept.get("mine") or {"peak": 0})["peak"] / 4  # his softest words have 0.28 of it, a car 0.06
+    if not self.speaks and (loud or not vad.empty()):
+      self.broke = clock()
       sounded, near = self.sounded() if self.broke < self.until + 1 else ("", "")
       self.echo = [] if "?" in sounded else words(near)
       self.amid = bool(self.echo) and self.first + 1 < self.broke < self.until - 1
-      self.phone.tell("hears")
+      if loud: self.phone.tell("hears")
     while not vad.empty():
       start, end = max(vad.front.start - 4800, self.base), vad.front.start + len(vad.front.samples) + 3200
       vad.pop()
@@ -232,7 +233,7 @@ class Talk:
       self.pieces.append(types.SimpleNamespace(start=start, end=end, amid=self.amid, echo=self.echo, text=None, sure=0))
       self.phone.tell("writes")
       asyncio.create_task(self.writes(self.pieces[-1]))
-    self.speaks = vad.is_speech_detected()
+    self.speaks = vad.is_speech_detected() and (self.speaks or loud)
 
   @property
   def paused(self): return self.settings.get("kits.voice.paused", "")
@@ -278,7 +279,7 @@ class Talk:
     """What he said goes to the session once a quiet ends his turn, and only then its sound goes."""
     while True:
       await asyncio.sleep(0.05)
-      if self.speaks and clock() - self.fed > 1:
+      if self.ears.vad.is_speech_detected() and clock() - self.fed > 1:
         if self.phone.seen > self.fed + 1 or clock() - self.fed > 60: self.hears(bytes(32000))  # it closed on the low end of his sentence, or died in a word
         else: await self.phone.now("beat")
       if self.hears_him or self.behind and clock() - self.fed < 3: continue

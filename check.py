@@ -142,6 +142,7 @@ class Talk(World):
   def line(self, stands): self.until(lambda: self.page.evaluate("Boolean(on)") == stands, 60, f"the line is not {stands}")
   def read(self): return [one["input"] for one in self.speech.read]
   def reads(self, more, seconds=20): self.until(lambda: len(self.read()) > more, seconds, "no more is read aloud")
+  def moments(self): return [json.loads(row)[1] for row in (self.home / "voice/moments.jsonl").read_text().splitlines()]
   def cues(self): return self.page.evaluate("cues")
   def past(self): return str(self.asks()[-1]["history"])
 
@@ -164,8 +165,20 @@ def cuts(w):
   w.sees("I stop.")
   missed = w.past().rpartition("he cut you before: ")[2]
   assert missed.startswith('"TheStoryOfEachOne') and "forty two" not in missed, missed
-  moments = [json.loads(row)[1] for row in (w.home / "voice/moments.jsonl").read_text().splitlines()]
-  assert moments[:7] == ["hears", "writes", "cut", "words", "sent", "furb", "item"], moments
+  assert w.moments()[:7] == ["hears", "writes", "cut", "words", "sent", "furb", "item"], w.moments()
+
+@story('["peak"] / 4', '["peak"] * 0', LONG, 'say("I stop.")')
+def car(w):
+  """A noise beside him pauses nothing, and a soft word of his does"""
+  w.counts()
+  time.sleep(2)
+  w.says(COUNT, loud=0.2)
+  w.speech.texts[-1] = ""
+  w.until(lambda: len(w.speech.heard) == 2, 20, "no noise")
+  assert w.moments().count("hears") == 1
+  w.says("Stop it now.", loud=0.5)
+  w.sees("I stop.")
+  assert w.moments().count("hears") == 2
 
 @story("left > min(30, len(text) / 4)", "left > 0", LONG.replace("* 9", "* 5"), 'say("I stop.")')
 def end(w):
