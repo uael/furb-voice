@@ -1,39 +1,25 @@
 # The kit voice: live talk from a phone
 
-The server is one more client of the socket, so what is said stands in the log like what is typed, and the core and the other kits know nothing of it. `voice.py` is the server, `page.html` the page, and `../furb-ios` the iPhone app with an `AGENTS.md` of its own. A change of the page that he hears or sees goes into the app too.
+`voice.py` is the server, the program of a call, and `page.html` the page. `look.py` notes whose it is.
 
 | Question | Answer | Weight |
 |---|---|---|
-| Who answers | An agent of its own, `voice`, with no view and no decision: it hands his words to the session in which he said `/voice`, or to another one, by an ask with no await, and gives the answer a form for the ear | 88. The main agent (40): he waits while it works. Its own view (0): once the opposite of what stood checked there |
-| What runs the server | A `bash` of that agent, and again after each end. `kits.voice.on` is the one switch | 90. A process of its own (60) outlives the kit |
+| Who answers | An agent of its own, `voice`, with no view and no decision: his whole message goes, word for word, to the session in which he said `/voice`, or to another one, by an ask with no await, and the answer gets a form for the ear | 88. The main agent (40): he waits for it |
 | How a word of his enters | As a message to `voice`, with what he did not hear in `about` | 88. An ask for each piece (55) answers one thought twice |
-| When his turn ends | His words go after `QUIET`, or after 3.5 s when Smart Turn or his words say that he goes on. The voice begins after 1.4 s of quiet when Smart Turn is over 0.97 and his words stop in no phrase, else after 2.2 s | 90. At once when the model is sure (45): he went on after 17 of 35 such pieces |
-| Which answer goes first | The one to his last words. An older one waits behind it, 10 s at most | 88. As they come (30): he took it for the answer. For 45 s (0): a reply took 77 s |
-| What he hears of answers that came with no call open | All that he did not hear, once he calls, however old | 84 for those of the last hour. Only those to words that he spoke (0): what was written to the voice for him stood nowhere |
-| Who takes a call that a phone holds | A tap on another phone or page through Tailscale. One of this machine, or one that dials again, gets the code 4000 meanwhile | 86. Whoever joins with `call=1` (0): a probe on this machine ended a call in the middle of an answer |
-| What his next words do to a reply that said nothing yet | They end it, by `_hears`, and the next one answers all | 85. Both answer (0): he read one thought twice |
+| When his turn ends | After `QUIET`, or after 3.5 s when Smart Turn or his words say that he goes on. The voice begins after 1.4 s of quiet when Smart Turn is over 0.97, else after 2.2 s | 90. At once when the model is sure (45): he went on after 17 of 35 such pieces |
+| Which answer goes first | The one to his last words, for 10 s at most | 88. As they come (30): he took an older one for it |
+| What he hears of answers that came with no call open | All that he did not hear, however old | 84. Only those to words that he spoke (0): others stood nowhere |
+| News of the others | After ten minutes with no word of his, in one `say()` | 88. Only when he asks (0): after twenty minutes he had none. Each as it comes (35): it cuts in |
+| Who takes a call that a phone holds | A tap on another phone or page through Tailscale, and none of this machine | 86. Whoever joins (0): a probe ended a call |
 | What a word of his does while the voice speaks | Any speech pauses it, a nod lets it go on, another word ends it. Near its first and last second and after a question a nod is an answer | 86. Each word ends it (40): who listens nods |
-| Whose words count | His alone: a voice far from his with under half of his level goes nowhere, the page shows it, and a tap takes it. The two bounds in `Talk.other`, 0.25 and the half, were never set on real voices | 85. By the voice alone (40): two came as near as his own |
-| What counts as the voice itself, which a loudspeaker brings back | One run of more than two words that sounded as he began, in the sentence of that moment or up to 60 letters before it, and over 0.7 of what was heard. Once a question sounded nothing counts so. The page shows it, and a tap takes it | 88. How many of his words stand in the answer (0): his choice between two things that a question named went nowhere, and nothing said so. No filter (80): a page whose `<audio>` does not play hears itself |
-| What he hears of an answer that broke off | What still matters after his new words, said anew by `voice`, which gets what he did not hear. Of one in which the server ended what the phone had not got: its sound goes on meanwhile, so the third number of `begun` counts and not the second | 92. Nothing (0): he missed it. All again (0): it came into his next sentence, and he refused it |
-| What a new call hears of an answer in which he ended the last one | The rest from the phrase that was cut, by the second number of `begun`, since the page threw its sound away. It calls with no epoch, and a line that comes back within one call keeps its own | 90. What the server had not sent yet (0): the sound that had left counted as heard, and the middle was gone |
-| What he heard | What played by the clock, up to the last word of the phone | 86. What the phone acknowledged (30): it has it long before |
-| When an answer waits | While he speaks, while a piece of his is not written down, and in the first second of a phone that is there again | 90. At once (0): it spoke into his sentence |
-| When a new text of this kit runs | Between two calls, also when answers wait for the next one, by `newer`. A page that stays open with no word holds it back | 88. When nothing sounds (30): ten changes an hour are ten holes |
-| What tells of work and of a late answer | A recorded hand that types, only once the daemon said that somebody works. Two soft notes after 30 s, then each time three times later | 92. A sentence (0): it is paid, tells nothing and holds up the answer |
-| Whose voice it is, and how fast | The settings `voice` and `pace`, which the agent, the page and the app all set. Marie, the first of `VOICES`, is asked again when she cannot speak. `Speech.reads` makes the pace here, since no model of speech takes one | 92. Another voice steps in (0): refused by ear. Each phone keeps its own (30): the agent cannot change it |
-| How the phone reaches it | `tailscale serve` in the foreground, for the login that owns the machine | 88. A setting that stays (40) |
-| A lost connection | The page keeps each packet until the server has it. A phone that said nothing for 12 s is gone until its next word. What an older line gives late counts once | 90. It counts as there (30): the answer is read to nobody |
-| What another agent asks him | `passes` gives it to `voice` once, while a phone is there and he does not speak. The key of that line counts once, also after a kill. His answer goes from `voice` to the server, by `say(json, about="answer ..")`, and `Talk.answers` sends it only when he spoke after the question. What nobody can undo wants his yes to his own choice once more | 84. Its text read aloud (60): it can hold code. The agent answers itself (0): the daemon takes an answer from a person alone |
-| Who decides that he wants a pause | `voice`, by its sense. The setting `paused` holds the word that he hears, so it outlives a phone call, the server and furb | 86. A list of words in the server (45): to pause the build is one too, and each language has its own |
-| News of the others | None by itself: he asks for it | By his word. Each as it comes (35): it cuts in |
-| The model | `opus/low`: its first `say()` came 0.8 s after the first byte, with no thought before it | 88. `sonnet/low` (60) thought each time, 2.3 s |
+| Whose words count | His alone: a voice far from his, with under half of his level, shows on the page and goes nowhere until he taps it | 85. By the voice alone (40): two came as near as his own |
+| What counts as the voice itself, which a loudspeaker brings back | A run of more than two words that just sounded, over 0.7 of what was heard, and nothing once a question sounded | 88. How many of his words stand in the answer (0): his choice between two things went nowhere. No filter (80): a page whose `<audio>` does not play hears itself |
+| What he hears of an answer that broke off | What still matters after his new words, said anew by `voice`. In a new call the rest from the phrase that was cut | 92. Nothing (0): he missed it. All again (0): refused |
+| What tells of work, and of an answer that takes long | Light runs around the logo, and two low notes sound after 8 s, then more and more rarely | 90. Nothing, as ChatGPT (75): in a pocket he cannot tell work from a dead line. A hand that types (0): refused by ear. A sentence (0): paid |
+| Whose voice it is, and how fast | The settings `voice` and `pace`. Marie is asked again when she cannot speak | 92. Another voice steps in (0): refused by ear. One for each phone (30): the agent cannot change it |
+| A lost connection | The page keeps each packet until the server has it. A phone that said nothing for 12 s is gone until its next word | 90. It counts as there (30): the answer is read to nobody |
+| What his account of OpenRouter lacks | The page and `/voice` ask `/credits`, which is free, and say it before he speaks | 85. The talk alone (50): his first sentence waits |
+| The model | `opus/low`: its first `say()` came 0.8 s after the first byte | 88. `sonnet/low` (60) thought for 2.3 s |
 
-- WebKit takes only what plays through an `<audio>` out of what the microphone hears, so the voice is a media stream.
-- The voices of `say` prove nothing on a pause.
-- Speech is paid, so a test takes the stand-ins of `check.py`, and only his phone shows an echo, a car, a call or a lock. `$FURB_HOME/voice/moments.jsonl` keeps the hour of each event that goes to the phone, so a quiet goes from 0.8 s before `writes` to `hears`, and his wait from there to the `item` behind `sent`: 6.3 s in the middle with `opus/low` and stand-ins for speech.
-- A case about a wait goes on at an event of the server and counts no seconds, which a busy Mac moves. Work of the stand-in for a model ends by `WAITS`, once the story says so.
-- A change is with him once the time of `$FURB_HOME/voice/open`, the last start of the server, is later. A repair of `newer` never reaches the server that needs it, so end its Python once while no phone is there.
-- No play shows WebKit: with no sound output its clock runs at 0.07.
-- The page shows an answer before it is read aloud. So a case waits for `w.read()`, then for `Speaking` and `Listening`, before it ends something: what the phone did not say that it heard comes again.
-- LiveKit measured French false cut-offs at 300 ms: 39 % for Smart Turn 3.2, 15 % for its open v1.1-mini. Try that when a turn ends too early. A page keeps no microphone on a locked iPhone: that needs the app.
+- An echo, a car or a lock shows on his phone alone.
+- A case about a wait goes on at an event, since a busy Mac moves seconds.

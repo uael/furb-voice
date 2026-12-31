@@ -1,3 +1,4 @@
+#!/usr/bin/env -S uv run -q --script
 # /// script
 # requires-python = ">=3.13,<3.15"
 # dependencies = ["aiohttp", "audioop-lts", "numpy", "onnxruntime", "python-stretch", "segno", "sherpa-onnx", "transformers"]
@@ -5,7 +6,7 @@
 """The server of the voice: one more face of furb, between his phone and the session that speaks. agent.py runs it there.
 
 What he says stands in `sound-<n>` from before his phone forgets it until message <n> of him is in the log, so a kill loses no word and says none twice."""
-import asyncio, base64, collections, contextlib, difflib, io, itertools, json, math, os, pathlib, re, secrets, shutil, struct, subprocess, sys, time, types, urllib.request, wave
+import asyncio, base64, collections, contextlib, difflib, io, itertools, json, os, pathlib, re, secrets, shutil, struct, subprocess, time, types, urllib.request, wave
 import aiohttp, audioop, numpy as np, onnxruntime, python_stretch, segno, sherpa_onnx
 from aiohttp import web
 from transformers import WhisperFeatureExtractor
@@ -19,8 +20,10 @@ VOICES = {"Marie": (MARIE, "fr_marie_neutral"), "Marie, happy": (MARIE, "fr_mari
   "Hélène": (INWORLD, "Hélène"), "Camille": (INWORLD, "Camille"), "Chloé": (INWORLD, "Chloe"), "Céleste": (INWORLD, "Celeste")}
 MODELS = ["https://github.com/k2-fsa/sherpa-onnx/releases/download/" + one for one in ("asr-models/silero_vad.onnx", "speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx")] + ["https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/smart-turn-v3.2-cpu.onnx"]
 HOST = "https://openrouter.ai/api/v1"
-WANTS = {401: "OpenRouter gets no key: type /login openrouter in furb", 402: "Your account of OpenRouter is empty: fill it at openrouter.ai/settings/credits"}
+WANTS = {401: "The voice needs your account of OpenRouter: in furb, type /login openrouter", 402: "Your account of OpenRouter is empty: fill it at openrouter.ai/settings/credits"}
 QUIET = 0.8  # ends a piece
+WAIT = 8  # so long he waits before a sound says that somebody works
+AWAY = 600  # so long with no word of his, and what the others told is news
 OPEN = re.compile(r"(\.\.\.|…|,|\b(euh|hum|et|mais|que|qui|de|du|des|le|la|les|un|une|donc|alors|pour|si|ou|parce|a|en|dans|avec|je|tu|il|ce|mon|ma|um|uh|and|but|the|an|to|of|so|because|or|if|with|my)\W*)$", re.I)
 UNDONE = re.compile(r"undo|for good|delet|remov|irrevers|\bpay|supprim|effac|définiti", re.I)
 NODS = set("oui ouais ok okay d accord voila mm mmh mhm ah bon tres bien super parfait exact yes yeah yep right sure good of course".split())
@@ -74,17 +77,14 @@ class Furb:
     if self.on: self.out.write(line)
     return self.waits[key][1]
   async def run(self):
-    daemon = None
     while True:
       with contextlib.suppress(OSError):
-        try: rows, self.out = await asyncio.open_unix_connection(HOME / "socket", limit=1 << 26)
-        except OSError:
-          if not daemon or daemon.poll() is not None: daemon = subprocess.Popen([os.environ["FURB"], "serve"], cwd=HOME, env={**os.environ, "PATH": os.environ["PATH"].replace(os.path.dirname(sys.executable) + ":", "")}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-          raise
-        self.on = True
+        link = await asyncio.create_subprocess_exec(os.environ["FURB"], "link", cwd=HOME, stdin=-1, stdout=-1, stderr=-3, limit=1 << 26)
+        self.out, self.on = link.stdin, True
         for line, _ in self.waits.values(): self.out.write(line)
         self.told("linked", None)
-        async for row in rows:
+        async for row in link.stdout:
+          if row[-1:] != b"\n": break  # furb died in it
           [(kind, what)] = json.loads(row).items()
           if kind not in ("kept", "given", "refused"): self.told(kind, what)
           elif (one := self.waits.pop(what["key"], None)) and not one[1].done():
@@ -139,6 +139,14 @@ class Speech:
   def pays(self, model, usd):
     with self.paid.open("a") as file: file.write(json.dumps({"at": time.time(), "model": model, "usd": usd}) + "\n")
   def sum(self): return sum(json.loads(row)["usd"] or 0 for row in self.paid.read_text().splitlines()) if self.paid.exists() else 0
+  async def wants(self, _):
+    """What his account of OpenRouter lacks, before he speaks. When it does not answer nothing is said."""
+    code = 0
+    with contextlib.suppress(aiohttp.ClientError, OSError, KeyError, ValueError):
+      async with self.http.get(HOST + "/credits", headers=self.head(), timeout=aiohttp.ClientTimeout(total=5)) as got:
+        code = got.status
+        if code == 200: code = 402 * ((has := (await got.json())["data"])["total_usage"] >= has["total_credits"])
+    return web.Response(text=WANTS.get(code, ""))
   async def surely(self, work):
     """Until it works, more and more rarely. He is told when it fails twice."""
     for n in itertools.count(1):
@@ -198,7 +206,8 @@ class Talk:
     self.held, self.passed = "", self.kept.setdefault("passed", {})  # the pause of which he heard, and of each question its row, whether nobody can undo it, and what he has to say yes to. It is written with the next word that he heard
     self.pieces, self.speaks, self.amid, self.behind, self.hurry = [], False, False, False, False  # what he says now
     self.owed, self.queue, self.aside, self.missed, self.mouth, self.row = {}, [], set(), [], None, 0  # by its row, what he did not hear yet
-    self.fed = self.broke = self.ended = self.calm = self.due = self.first = self.until = self.sung = self.spoke = self.asked = 0
+    self.fed = self.broke = self.ended = self.calm = self.last = self.first = self.until = self.sung = self.spoke = self.asked = self.back = 0
+    self.kept.setdefault("news", time.time())  # up to when he knows what the others told
     self.text, self.whole, self.echo, self.begun = "", 1, [], (0, 0)  # what sounds now, its seconds, the words that sounded as he began to speak, and the letters that an earlier call left of a row
     self.seen, self.sound, self.base = self.kept.get("told"), bytearray(), 0
     self.n = max([int(one.name[6:]) for one in KEPT.glob("sound-*")], default=1)
@@ -282,6 +291,7 @@ class Talk:
         continue
       text, about = " ".join(one.text for one in self.pieces), "voice" + ", paused" * bool(self.paused) + f', he cut you before: "{" ".join(self.missed)}"' * bool(self.missed)
       self.pieces, self.missed, self.hurry = [], [], False
+      self.back, self.asked, self.last = self.back or clock() - self.last > AWAY, True, clock()
       self.phone.tell("sent" if self.furb.on else "waits", text=text)
       await self.furb.say("say", f"voice-{self.n}", text=text, about=about)
       self.drop(last.end)
@@ -299,15 +309,18 @@ class Talk:
       self.furb.say("open", after=self.seen, most=1)
       asyncio.create_task(self.asks())
     if kind == "settings": self.settings = {one["key"]: one["value"] for one in what["keys"]}
-    if kind == "state": self.states[what["id"]] = what
+    if kind == "state":
+      self.states[what["id"]] = what
+      if what["id"] == SESSION and what["read"] >= self.spoke and not any(one["name"][:5] == "reply" for one in what["runs"]): self.asked = False  # a message can end with no word to him
     if kind == "sessions":
       self.others |= {one[by]: one for one in what for by in ("id", "name")}
       for one in what:
+        if one["id"] != SESSION and one["said"] and one["said"]["who"][0] == "@" and one["said"]["at"] > self.kept["news"]: self.kept["news"] = one["said"]["at"]  # he typed there, so he saw what came before
         if one.get("question") and one["id"] != SESSION: self.furb.say("open", most=1, **{"in": one["id"]})  # its state has the question whole
     for row in what["rows"] if kind == "rows" and what["in"] == SESSION else ():
       if row["row"] <= (self.seen or 0): continue
       self.seen = row["row"]
-      if row["did"] == "said" and row["who"][0] == "@": self.spoke, self.asked, self.due = row["row"], True, clock() + 10
+      if row["did"] == "said" and row["who"][0] == "@": self.spoke, self.asked, self.last = row["row"], True, clock()
       if row["did"] == "call" and row["kind"] == "say" and row["words"][0][:1] in ("", "@"):
         if row["words"][1][:7] == "answer ": asyncio.create_task(self.answers(row["row"], *row["words"][1:]))
         else: self.says(row["row"], row["by"], row["words"][2])
@@ -318,7 +331,7 @@ class Talk:
   def says(self, n, by, text):
     """An answer. One of a reply that began before his last words stands behind the answer to them, 10 s at most."""
     if 0 < int((re.fullmatch(r"reply(\d+)", by) or [0, 0])[1]) < self.spoke: self.aside.add(n)
-    else: self.due = self.asked = 0
+    else: self.asked = False
     self.owed[n] = text
     self.queue.append(n)
     self.said.append(text[:300])
@@ -332,6 +345,16 @@ class Talk:
         text = f"""It asks him: {ask["text"]}\nHe sees no screen. Read it to him in a say() of its own, with who asks and what he can choose, and again when he spoke over it. Once he answered, say(json.dumps(value), about="answer {id} {ask["name"]}") gives it there, and he does not hear that. The value is one for {json.dumps(ask["form"])[:2000]}"""
         self.passed.setdefault(f"answer {id} {ask['name']}", [self.seen or 0, bool(ask["form"].get("final") or UNDONE.search(ask["text"])), None])
         self.furb.say("run", f"asked-{id}-{ask['name']}", code=f"tell({one['name']!r}, {text!r}, 'reply')\n")
+
+  def brings(self):
+    """After a time away he hears first what the others told people meanwhile."""
+    since = self.kept["news"]
+    new = [f"{one['name']} {one['does']}: {one['why'] if one['does'] == 'halted' else one['said']['text']}" for id, one in self.others.items() if id == one["id"] != SESSION and one["said"] and not one.get("question")
+      and (one["said"]["at"] > since and one["said"]["who"][0] != "@" or one["does"] == "halted" and one["since"] > since)]
+    if new and time.time() - since > AWAY and (self.back or clock() - self.last > AWAY):
+      self.back, self.kept["news"] = 0, time.time()
+      text = f"He was away. Since {time.strftime('%H:%M', time.localtime(since))} the others told people:\n" + "\n".join(new) + "\nTell him in one short say() what ended, broke or needs him, what weighs most first. What he knows from you stays unsaid."
+      self.furb.say("run", f"news-{since}", code=f"tell('news', {text!r}, 'reply')\n")
 
   async def answers(self, n, about, said):
     """Only a person answers what people are asked. This is his face, so it says his answer, and only when he spoke after the question. To what nobody can undo he says yes once more."""
@@ -386,7 +409,7 @@ class Talk:
       word = "" if self.held else self.paused  # it comes with each pause, and again with each call
       if self.hears_him or self.pieces or not (word or self.queue and not self.paused) or not self.phone.socket or clock() < max(self.phone.calm, self.calm): continue
       n = 0 if word else min(self.queue, key=lambda n: (n in self.aside, n))
-      if n in self.aside and clock() < self.due: continue
+      if n in self.aside and self.asked and clock() < self.last + 10: continue
       if n: self.queue.remove(n)
       self.text = word or self.rest(n)
       if not self.text:
@@ -418,25 +441,29 @@ class Talk:
       elif one["by"] and one.get("to", "")[:1] != "@" and self.others.get(one.get("to"), {"does": "works"})["does"] in ("works", "waits"): yield self.others.get(one.get("to"), {"name": "furb"})["name"], one["since"]
 
   async def pulse(self):
-    """Each second how it stands. While somebody works for him a sound says so, and one of its own when that takes long: after 30 s, then each time three times later."""
-    life, late = None, {}
+    """Each second how it stands. When he waits long for somebody or for the voice itself a soft sound says so: after 8 s, then each time much later."""
+    life, was, sign = None, 0, WAIT
     for n in itertools.count():
       await asyncio.sleep(1)
       phone, now, works = self.phone, time.time(), [*self.works()]
       if clock() - phone.seen > 12: phone.socket = None
       if n % 3 == 0 or self.mouth: await phone.now("beat")
-      why = ", ".join(f"{who} has worked on it for {(now - since) / 60:.0f} min" if now - since > 60 else f"{who} works on it" for who, since in works)
-      new = {"down": None if self.furb.on else "it does not answer", "works": bool(works), "owes": bool(works and self.asked), "waits": int(not self.furb.on and bool(self.sound)), "why": self.paused or why or None, "voice": self.settings.get("kits.voice.voice"), "cost": round(self.speech.sum() + self.states[SESSION]["cost"], 2)}
+      names = [*dict.fromkeys(who for who, _ in works)]
+      why = f"{len(names)} agents are at work" if names[2:] else f"{' and '.join(names)} {'are' if names[1:] else 'is'} at work" if names else None
+      new = {"down": None if self.furb.on else "it does not answer", "works": bool(works), "owes": bool(works and self.asked), "waits": int(not self.furb.on and bool(self.sound)), "why": self.paused or why, "long": f"{long // 60:.0f} min so far. " if (long := max((now - since for _, since in works), default=0)) > 60 else None, "voice": self.settings.get("kits.voice.voice"), "cost": round(self.speech.sum() + self.states[SESSION]["cost"], 2)}
       if new != life or n % 10 == 0: await phone.now("life", **new)
       life = new
-      if self.hears_him or self.pieces or self.paused or not phone.socket: continue
-      self.passes()
-      if not works or self.mouth or not self.furb.on: continue
-      if n % 4 == 0: await phone.now("works", owes=bool(self.asked))
-      for who, since in works:
-        if who != "furb" and now - since > 30 * 3 ** late.get(since, 0):
-          late[since] = late.get(since, 0) + 1
-          await phone.now("late")
+      if self.speaks or self.paused or not phone.socket: continue
+      if not self.pieces:
+        self.passes()
+        if not (self.asked or self.queue or self.mouth): self.brings()
+      at = self.ended if self.pieces else self.last if self.asked else clock()
+      long = max(clock() - at, *(now - since for who, since in works if who != "furb"), 0)
+      if long < was: sign = max(WAIT, 2.5 * long)
+      was = long
+      if long > sign and not self.mouth and self.furb.on:
+        sign = 2.5 * long
+        await phone.now("late")
 
   async def taps(self, event):
     if "voice" in event: await self.furb.say("set", name="kits.voice.voice", value=event["voice"], place="person")
@@ -455,7 +482,7 @@ class Talk:
 
     ?client names the phone for good, page this window of it. With call=1 it takes the call, with the epoch and got of its last line, but none that another window holds with an epoch, or from this machine. With raw=1 sound is plain 16 bits, else IMA ADPCM, low half first, behind its first sample and its index.
     A packet, both ways: its number (uint32), its kind (a byte) and its bytes. 0 is sound, 16 kHz from the phone and at the rate of the last `item` to it, 1 an event in JSON, 2 sound with more behind it. Each side keeps a packet until {"ack": number}, and says it again on the next line. The numbers to the phone begin anew with each epoch.
-    To the phone, for this moment: ready (epoch, got, voices, all), life, works (owes), late, beat. As events: hears, goes (it was no word), writes, words, sent, waits, beside, furb (n, text), item (rate), rests, cut (n, left: so many letters were not heard), error.
+    To the phone, for this moment: ready (epoch, got, voices, all), life, late, beat. As events: hears, goes (it was no word), writes, words, sent, waits, beside, furb (n, text), item (rate), rests, cut (n, left: so many letters were not heard), error.
     From the phone: {"ack": n, "left": seconds that wait to sound}, and the events voice, stop, done, mine (the text of a beside), all. The code 4000 says that another window took the call."""
     socket, given, phone, got = web.WebSocketResponse(max_msg_size=1 << 20), request.query, self.phone, "got " + request.query["client"]
     await socket.prepare(request)
@@ -510,7 +537,7 @@ class Site:
   async def serve(self):
     while "kits.voice.port" not in self.talk.settings: await asyncio.sleep(0.05)
     app = web.Application(middlewares=[self.guard])
-    app.add_routes([web.get("/", self.page), web.get("/live", self.talk.live)])
+    app.add_routes([web.get("/", self.page), web.get("/live", self.talk.live), web.get("/wants", self.talk.speech.wants)])
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     while True:

@@ -6,74 +6,90 @@
 <title>furb</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { color-scheme: light dark; --ink: light-dark(#1b1a18, #eeebe5); --dim: light-dark(#6b665e, #a09a90); --page: light-dark(#f7f5f1, #161513);
-    --card: light-dark(#fff, #24221f); --live: light-dark(#b3401f, #f08a62); --bad: light-dark(#a3182b, #ff8b98); }
+  :root { color-scheme: light dark; --ink: light-dark(#1b1a1f, #efedf3); --dim: light-dark(#6c6875, #a19daa); --page: light-dark(#fff, #121114);
+    --card: light-dark(#f3f1f7, #25232b); --live: light-dark(#6d3fdc, #a78bfa); --bad: light-dark(#c4362f, #ff7b72); --soft: cubic-bezier(0.45, 0, 0.15, 1); }
   * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
-  body { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; background: var(--page); color: var(--ink); font: 17px/1.45 system-ui, sans-serif; }
-  header { display: flex; align-items: center; justify-content: space-between; padding: calc(env(safe-area-inset-top) + 8px) 12px 4px 20px; font-size: 15px; color: var(--dim); }
-  #link::before { content: "●"; margin-right: 8px; font-size: 10px; }
-  #link.on::before { color: light-dark(#2c7a4b, #6cc490); }
-  #link.gone, .error, #end { color: var(--bad); }
-  #feed { overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 18px; }
-  #feed::before { content: ""; margin-top: auto; }
-  #feed p { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .furb { font-size: 19px; padding-right: 8%; }
-  .you { align-self: flex-end; max-width: 85%; padding: 10px 14px; border-radius: 20px 20px 6px 20px; background: var(--card); }
-  .draft, .furb span, .beside, #life { color: var(--dim); }
-  .held::after { content: "waits for furb"; display: block; font-size: 13px; }
-  .beside, .error, #life { font-size: 15px; }
-  .beside button { display: block; min-height: 44px; color: var(--live); font-weight: 600; }
-  footer { display: grid; grid-template-columns: 1fr auto 1fr; place-items: center; padding: 8px 20px calc(env(safe-area-inset-bottom) + 12px); }
-  #now { grid-column: 1 / -1; min-height: 74px; text-align: center; text-wrap: balance; }
-  #state { font-size: 20px; font-weight: 600; }
+  body { height: 100dvh; display: flex; flex-direction: column; background: var(--page); color: var(--ink); font: 17px/1.45 system-ui, sans-serif; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: calc(env(safe-area-inset-top) + 6px) 10px 0 20px; font-weight: 600; }
+  /* With nothing said the orb has the whole page. The first words make it small, and it goes down below them. */
+  main { flex: 1 1 0; overflow-y: auto; display: flex; flex-direction: column-reverse; transition: flex-grow 0.7s var(--soft); /* reversed, it holds on to its end by itself */
+    mask: linear-gradient(transparent, #000 20px, #000 calc(100% - 32px), transparent); }
+  main:has(> :empty) { flex-grow: 0.0001; }
+  #feed { padding: 20px max(20px, 50% - 340px) 32px; display: flex; flex-direction: column; gap: 18px; font-size: 18px; }
+  #feed:empty { padding: 0; }
+  #feed p { white-space: pre-wrap; overflow-wrap: anywhere; transition: opacity 0.3s, color 0.3s; @starting-style { opacity: 0; } }
+  #feed p:first-child { transition-delay: 0.25s; }
+  .furb { padding-right: 8%; }
+  .you { align-self: flex-end; max-width: 85%; padding: 10px 16px; border-radius: 22px; background: var(--card); }
+  .draft, .furb span, .beside { color: var(--dim); }
+  .held::after, .furb:has(span)::after { content: "waits for furb"; display: block; font-size: 13px; color: var(--dim); }
+  .furb:has(span)::after { content: "you did not hear the gray part"; }
+  .beside, .error { font-size: 15px; }
+  .error { color: var(--bad); }
+  .beside button { display: block; min-height: 44px; margin-top: 8px; padding: 0 18px; border-radius: 22px; border: 1px solid var(--dim); font-weight: 600; }
+  footer { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; padding: 0 20px calc(env(safe-area-inset-bottom) + 14px); transition: flex-grow 0.7s var(--soft); }
+  main:has(> :empty) + footer { flex-grow: 1; }
+  #main { width: 132px; aspect-ratio: 1; margin-top: auto; border-radius: 50%; transition: width 0.7s var(--soft); touch-action: manipulation; }
+  main:has(> :empty) + footer #main { width: min(68vw, 40dvh, 300px); }
+  #orb { display: block; width: 100%; height: 100%; }
+  #now { min-height: 96px; text-align: center; text-wrap: balance; }  /* two lines of a hint move nothing */
+  #foot { margin-top: auto; display: flex; gap: 56px; }
+  #foot button { display: grid; justify-items: center; gap: 4px; font-size: 13px; color: var(--dim); }
+  #foot svg { width: 56px; height: 56px; padding: 16px; border-radius: 50%; background: color-mix(in oklab, var(--ink), var(--page) 90%); color: var(--ink); transition: background 0.2s, color 0.2s; }
+  #state { font-weight: 500; }
+  #life { font-size: 14px; color: var(--dim); }
   button { border: 0; padding: 0; font: inherit; color: var(--ink); background: none; }
+  :focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
   svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  .round { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 50%; background: var(--card); }
-  .round[aria-pressed=true] { background: var(--ink); color: var(--page); }
-  .away { visibility: hidden; }
-  /* One round thing says who has the word: he in the warm color, furb in the color of its text. */
-  #main { --level: 0; --tone: var(--live); position: relative; width: clamp(92px, 15dvh, 128px); aspect-ratio: 1; display: grid; place-items: center; color: var(--page); }
-  #main::before, #main::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--tone); transition: transform 0.12s linear, background 0.3s; }
-  #main::before { opacity: 0.16; transform: scale(calc(0.86 + 0.34 * var(--level))); }
-  #main::after { inset: 14%; background: radial-gradient(circle at 32% 26%, color-mix(in oklab, var(--tone), white 42%), var(--tone) 62%); }
-  #main svg { z-index: 1; width: 32px; height: 32px; }
-  #main:is([data-state=writing], [data-state=thinking], [data-state=opening])::before { opacity: 1; background: conic-gradient(transparent 30%, var(--tone)); animation: turns 1.1s linear infinite; }
-  #main[data-state=speaking] { --tone: var(--ink); }
-  #main[data-state=muted] { --tone: var(--dim); }
-  #main[data-state=lost] { --tone: var(--bad); }
-  @keyframes turns { to { rotate: 1turn; } }
-  dialog { width: 100%; max-width: 520px; margin: auto auto 0; padding: 20px; border: 0; border-radius: 24px 24px 0 0; background: var(--card); color: var(--ink); }
-  dialog::backdrop { background: #0006; }
-  dialog > * { width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: space-between; }
-  select { font: inherit; padding: 10px; border: 0; border-radius: 12px; background: var(--page); color: var(--ink); }
+  #set { width: 48px; height: 48px; display: grid; place-items: center; }
+  #mute path + path { display: none; }
+  #mute.muted svg { background: color-mix(in oklab, var(--bad), var(--page) 84%); color: var(--bad); path + path { display: inline; } }
+  [data-state=off] ~ #foot #end { display: none; }
+  [data-state=off] ~ #foot svg { background: var(--live); color: var(--page); }
+  #sheet { inset: calc(env(safe-area-inset-top) + 56px) 10px auto auto; width: min(100vw - 20px, 370px); padding: 8px 18px; border: 0; border-radius: 26px; background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px #8883, 0 8px 48px #0004; }
+  ::backdrop { background: #0006; }
+  #sheet:popover-open { transition: opacity 0.2s, translate 0.2s; @starting-style { opacity: 0; translate: 0 -8px; } }
+  #sheet > * { min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  small { display: block; font-size: 14px; color: var(--dim); }
+  select { appearance: none; font: inherit; color: inherit; min-height: 44px; padding: 0 38px 0 16px; border: 0; border-radius: 22px; background: var(--page); }
+  .pick { position: relative; }
+  .pick svg { position: absolute; right: 12px; top: 13px; width: 18px; height: 18px; pointer-events: none; }
+  #only { appearance: none; flex: none; width: 52px; height: 32px; border-radius: 16px; background: color-mix(in oklab, var(--dim), var(--page) 45%); transition: background 0.2s; }
+  #only::before { content: ""; display: block; width: 28px; height: 28px; margin: 2px; border-radius: 50%; background: #fff; transition: translate 0.2s var(--soft); }
+  #only:checked { background: var(--live); }
+  #only:checked::before { translate: 20px; }
+  @media (max-height: 480px) {
+    body { display: grid; grid: auto minmax(0, 1fr) / 1fr 1fr; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+    header, main:has(> :empty) + footer { grid-column: span 2; }
+    main:has(> :empty) { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
-<header><div id="link">Not connected</div><button id="set" class="round" aria-label="Voice and sounds"><svg><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.5"/><circle cx="8" cy="16" r="2.5"/></svg></button></header>
-<main id="feed"></main>
-<audio id="out" hidden></audio>
+<header>furb<button id="set" popovertarget="sheet" aria-label="Voice and cost"><svg><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.5"/><circle cx="8" cy="16" r="2.5"/></svg></button></header>
+<main><div id="feed"></div></main>
 <footer>
-  <button id="mute" class="round away" aria-label="Mute"><svg><path d="M9 9.5V6a3 3 0 0 1 6 0v5.5M14 13.4a3 3 0 0 1-5-2.2M5.5 11.5a6.5 6.5 0 0 0 10.4 5.2M12 18v3M4 4l16 16"/></svg></button>
-  <button id="main" data-state="off" aria-label="Talk"><svg><path id="sign"/></svg></button>
-  <button id="end" class="round away" aria-label="End the call"><svg><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-  <div id="now"><div id="state" role="status">Tap to talk</div><div id="life"></div></div>
+  <button id="main" data-state="off" aria-describedby="state"><canvas id="orb"></canvas></button>
+  <div id="now"><div id="state" role="status">Tap to talk</div><a id="life" target="_blank"></a></div>
+  <div id="foot">
+    <button id="mute"><svg><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/><path d="M4 4l16 16"/></svg>Mute</button>
+    <button id="end"><svg><path d="M5 5l14 14M19 5L5 19"/></svg>End</button>
+  </div>
 </footer>
-<dialog id="sheet">
-  <label>Voice <select id="voice">{{voices}}</select></label>
-  <label>Hear only me <input id="only" type="checkbox" checked></label>
-  <p id="cost"></p>
-  <button onclick="this.parentNode.close()">Done</button>
-</dialog>
+<audio id="out" hidden></audio>
+<div id="sheet" popover>
+  <label>Voice <span class="pick"><select id="voice">{{voices}}</select><svg><path d="M5 7l4 4 4-4"/></svg></span></label>
+  <label><span>Hear only me<small>Other voices are shown, not sent</small></span><input id="only" type="checkbox" checked></label>
+  <p>Cost<span id="cost"></span></p>
+</div>
 <script>
-const $ = id => document.getElementById(id), SOUND = 0, EVENT = 1, BEHIND = 2, FRAME = 1600;
+const $ = id => document.getElementById(id), SOUND = 0, EVENT = 1, BEHIND = 2, FRAME = 1600, HZ = 24000;
 const page = crypto.randomUUID(), client = localStorage.client ??= page.slice(0, 8), shown = new Map();
-let call, socket, on, lost, life = {}, queue = [], last = +(localStorage.last ?? 0), epoch = "", got = 0, wait = 500, seen = 0, rate = 24000;
+let call, ended = ["Tap to talk"], socket, on, lost, life = {}, queue = [], last = +(localStorage.last ?? 0), epoch = "", got = 0, wait = 500, seen = 0, rate = HZ, wants = "";
 
 // What he says stands here and on the disk of the phone until the server has it.
-const disk = new Promise(done => {
-  const open = indexedDB.open("line", 1);
-  open.onupgradeneeded = () => open.result.createObjectStore("line");
-  open.onsuccess = () => done(open.result);
-});
-const kept = async run => new Promise(async done => { const ask = run((await disk).transaction("line", "readwrite").objectStore("line")); ask.onsuccess = () => done(ask.result); });
+const result = ask => new Promise(done => ask.onsuccess = () => done(ask.result)), opens = indexedDB.open("line", 1), disk = result(opens);
+opens.onupgradeneeded = () => opens.result.createObjectStore("line");
+const kept = async run => result(run((await disk).transaction("line", "readwrite").objectStore("line")));
 function put(kind, bytes) {
   localStorage.last = ++last;
   queue.push({ number: last, kind, bytes });
@@ -105,9 +121,9 @@ function dial() {
   one.onclose = ({ code }) => {
     if (socket !== one) return;
     hang();
-    if (code === 4000) return stop("The call goes on in another window.");
-    if (!lost && call) { call.hearing = false; paint(); cue("lost"); }
-    lost = true;
+    if (code === 4000) return stop("The call goes on in another window", "Tap Talk to bring it here");
+    [one.first, lost] = [!lost, true];
+    if (one.first && call) { call.hearing = false; paint(); cue("lost"); }
     setTimeout(dial, wait = Math.min(wait * 1.5, 5000));
   };
   one.onmessage = ({ data }) => {
@@ -117,7 +133,7 @@ function dial() {
     if (number <= got) return;
     got = number;
     if (new Uint8Array(data)[4] === EVENT) hear(JSON.parse(new TextDecoder().decode(body)));
-    else if (call) { call.writing = false; sounds(Float32Array.from(new Int16Array(body), one => one / 32768), rate, true); }
+    else if (call) sounds(call, Float32Array.from(new Int16Array(body), one => one / 32768));
     ack();
   };
 }
@@ -127,7 +143,7 @@ function hang() {
   queue.forEach(one => one.sent = false);
   old?.close();
 }
-const ack = () => on && socket.send(JSON.stringify({ ack: got, left: call ? Math.max(0, call.until - call.out.currentTime) : 0 }));
+const ack = () => on && socket.send(JSON.stringify({ ack: got, left: call ? call.row.reduce((sum, one) => sum + rests(call, one), 0) : 0 }));
 addEventListener("online", dial);
 
 const MIC = URL.createObjectURL(new Blob([`registerProcessor("mic", class extends AudioWorkletProcessor {
@@ -144,38 +160,42 @@ const MIC = URL.createObjectURL(new Blob([`registerProcessor("mic", class extend
   }
 })`], { type: "text/javascript" }));
 async function start() {
-  const now = call = { playing: new Set(), until: 0, before: [], hang: 0 };
+  const now = call = { row: [], until: 0, before: [], hang: 0 };
   paint();
   try {
     now.out = new AudioContext();
     now.ears = new AudioContext();
     // An iPhone takes out of its microphone only what plays as a stream in an <audio>, which must begin in a tap.
     now.way = now.out.createMediaStreamDestination();
+    now.voice = now.out.createGain();
+    now.voice.connect(now.eye = now.out.createAnalyser()).connect(now.way);
     $("out").srcObject = now.way.stream;
     $("out").play();
     now.out.resume();
     now.ears.resume();
     now.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     await now.ears.audioWorklet.addModule(MIC);
-  } catch (no) { return stop(`The microphone does not start: ${no.message}. Allow it for this page, then tap again.`); }
-  const node = new AudioWorkletNode(now.ears, "mic", { numberOfOutputs: 0 }), [track] = now.mic.getAudioTracks();
+  } catch (no) { return stop("No microphone", no.name === "NotAllowedError" ? "Allow the microphone for this page in your browser, then tap Talk." : no.message); }
+  const node = new AudioWorkletNode(now.ears, "mic", { numberOfOutputs: 0 }), from = now.ears.createMediaStreamSource(now.mic), [track] = now.mic.getAudioTracks();
   node.port.onmessage = ({ data }) => call === now && heard(now, data);
-  now.ears.createMediaStreamSource(now.mic).connect(node);
+  from.connect(node);
+  from.connect(now.ear = now.ears.createAnalyser());
   track.onended = track.onmute = () => taken(now);
-  navigator.wakeLock?.request("screen").then(lock => now.lock = lock, () => {});
+  lit(now);
   [now.ready, now.seen, epoch] = [true, Date.now(), ""];
   cue("listen");
   hang();
   dial();
 }
+// The screen stays on in a call, until the page is hidden.
+const lit = now => navigator.wakeLock?.request("screen").then(lock => call === now ? now.lock = lock : lock.release(), () => {});
 // The phone gives the sound back by itself, also after a call of his, so only his tap opens the microphone again.
-const taken = now => call === now && stop("A phone call or another app took the sound. Tap to talk on.");
+const taken = now => call === now && stop("Paused", "A phone call or another app took the sound. Tap Talk to go on.");
 function heard(now, pcm) {
   if (Date.now() - now.seen > 3000) return taken(now);  // a page that the phone put to sleep gets no event, only a gap in the sound
   const peak = Math.max(...pcm.map(Math.abs));
   now.seen = Date.now();
   if (now.muted) return;
-  if (!now.playing.size) level(peak);
   now.before.push(new Uint8Array(Int16Array.from(pcm, one => Math.max(-1, Math.min(1, one)) * 32767).buffer));
   now.hang = peak > 0.02 ? 12 : now.hang - 1;
   if (now.hang > 0) now.before.splice(0).forEach(one => put(SOUND, one));
@@ -186,62 +206,89 @@ function rest() {
   if (call.hang > 0) for (let n = 0; n < 10; n++) put(SOUND, new Uint8Array(2 * FRAME));
   call.hang = 0;
 }
-function stop(why) {
+function stop(...why) {
   const old = call;
   if (!old) return;
   rest();
   ack();
   cut(old);
-  if (!why) cue("end");
+  if (!why.length) cue("end");
+  ended = why.length ? why : ["Tap to talk"];
   call = null;
   old.mic?.getTracks().forEach(track => track.stop());
   old.ears?.close();
   old.lock?.release();
   old.draft?.remove();
-  setTimeout(() => old.out?.close(), 500);
-  if (why) add("error", why);
+  setTimeout(() => {
+    if ($("out").srcObject === old.way?.stream) $("out").srcObject = null;
+    old.out?.close();
+  }, why.length ? 0 : 2500);
   hang();
   dial();
   paint();
 }
 
-function sounds(pcm, hz, voice) {
-  const now = call, buffer = now.out.createBuffer(1, pcm.length, hz), source = now.out.createBufferSource(), at = Math.max(now.until, now.out.currentTime + 0.15);
-  still(now);
+// What is to sound stands in a row. The stream itself never stands, since an iPhone repeats the last moment of one that does, again and again.
+function sounds(now, pcm) {
+  const buffer = now.out.createBuffer(1, pcm.length, rate);
   buffer.copyToChannel(pcm, 0);
-  source.buffer = buffer;
-  source.voice = voice;
-  source.connect(now.way);
-  source.start(at);
-  now.until = at + buffer.duration;
-  now.playing.add(source);
-  setTimeout(() => now.playing.has(source) && level(2 * Math.max(...pcm.map(Math.abs))), 1000 * (at - now.out.currentTime));
-  source.onended = () => { now.playing.delete(source); paint(); };
+  now.writing = false; now.soon = 0;
+  now.row.push({ buffer, from: 0 });
+  paint();
 }
-function cut(now) {
-  still(now);
-  for (const one of now.playing) one.stop();
-  now.playing.clear();
+const rests = (now, one) => one.buffer.duration - one.from - (one.source ? Math.max(0, now.out.currentTime - one.at) : 0);
+function plays(now) {
+  for (const one of now.row.filter(one => !one.source)) {
+    const { gain } = now.voice, at = Math.max(now.until, now.out.currentTime + 0.15);
+    if (!now.until) { gain.cancelScheduledValues(at); gain.setValueAtTime(0, at); gain.setTargetAtTime(1, at, 0.005); }
+    one.source = now.out.createBufferSource();
+    one.source.buffer = one.buffer;
+    one.source.connect(now.voice);
+    one.source.start(one.at = at, one.from);
+    one.source.onended = () => { now.row = now.row.filter(it => it !== one); if (!now.row.length) now.until = 0; paint(); };
+    now.until = at + one.buffer.duration - one.from;
+  }
+}
+// He speaks: the voice fades within a moment, and goes on from there when it was no word for furb.
+function holds(now) {
+  if (!now.until) return;
+  const at = now.out.currentTime;
+  now.voice.gain.setTargetAtTime(0, at, 0.01);
+  for (const one of now.row.filter(one => one.source)) {
+    one.from = one.buffer.duration - rests(now, one);
+    one.source.onended = null;
+    one.source.stop(at + 0.06);
+    one.source = null;
+  }
+  now.row = now.row.filter(one => rests(now, one) > 0);
   now.until = 0;
 }
-// Two notes that rise begin something, two that fall end it, two alike say that something is missing.
-const CUES = { listen: [587, 880], taken: [784], late: [523, 392], lost: [330, 330], back: [440, 659], end: [880, 587] };
-const cue = name => call && (!call.playing.size || name === "lost" || name === "back") && CUES[name].forEach(tone => sounds(Float32Array.from({ length: 4200 }, (_, n) => 0.16 * Math.sin(2 * Math.PI * tone * n / 24000) * Math.min(1, n / 160) * Math.exp(-n / 1200)), 24000));
-// A hand on a keyboard says that somebody works for him: [from, seconds] of the recording.
-const RUNS = [[0, 2.4], [1.85, 1.35], [3.75, 2.2], [5.95, 2.6], [6.65, 1.7]];
-let keys;
-async function types(now, owes) {
-  keys ??= await fetch("https://cdn.jsdelivr.net/gh/uael/furb2@632bbeda3f44994f4f1700b2d300c6cbf07ffc19/kits/voice/typing.m4a").then(got => got.arrayBuffer()).then(bytes => now.out.decodeAudioData(bytes)).catch(() => null);
-  if (!keys || call !== now || now.muted || now.hearing || now.playing.size || !owes && Date.now() - now.typed < 10000) return;  // by Anton, freesound.org/s/137, CC BY 4.0
-  still(now);
-  const source = now.soft = now.out.createBufferSource(), loud = now.out.createGain(), [from, long] = RUNS[Math.floor(Math.random() * RUNS.length)];
-  source.buffer = keys;
-  loud.gain.value = owes ? 0.5 : 0.25;
-  source.connect(loud).connect(now.way);
-  source.start(0, from, owes ? long : 0.6);
-  now.typed = Date.now();
+function cut(now) {
+  holds(now);
+  now.row = [];
 }
-const still = now => { now.soft?.stop(); now.soft = null; };
+// Two notes that rise begin something and two that fall end it. Two low ones far apart say, more and more rarely, that somebody still works for him: [hertz, second, loudness].
+const CUES = { listen: [[294, 0, 0.13], [440, 0.11, 0.16]], taken: [[440, 0, 0.1]], late: [[294, 0, 0.09], [349, 0.42, 0.065]], lost: [[349, 0, 0.13], [294, 0.2, 0.13]], back: [[294, 0, 0.1], [349, 0.1, 0.1], [440, 0.2, 0.13]], end: [[440, 0, 0.13], [294, 0.13, 0.16]] };
+function cue(name) {
+  if (!call || (call.row.length || call.hearing) && name !== "lost" && name !== "back") return;
+  const { out, way, until } = call, source = out.createBufferSource(), pcm = sings(CUES[name]);
+  source.buffer = out.createBuffer(1, pcm.length, HZ);
+  source.buffer.copyToChannel(pcm, 0);
+  source.connect(way);
+  source.start(Math.max(until, out.currentTime));
+}
+// A mallet of felt on wood: a low body that rings, a short touch, and the air of a small room.
+function sings(notes) {
+  const dry = new Float32Array(HZ * (notes.at(-1)[1] + 1.2)), wet = dry.slice();
+  for (const [tone, from, loud] of notes)
+    for (const [times, part, long] of [[1, 0.7, 0.17], [1.002, 0.35, 0.22], [2, 0.14, 0.1], [3.9, 0.03, 0.03]])
+      for (let n = Math.round(from * HZ), t = 0; n < dry.length; n++, t += 1 / HZ) dry[n] += loud * part * Math.sin(2 * Math.PI * tone * times * t) * Math.sin(Math.PI / 2 * Math.min(1, t / 0.02)) ** 2 * Math.exp(-t / long);
+  for (let n = 0, low = 0; n < dry.length; n++) {
+    for (const [late, part] of [[743, 0.5], [1129, 0.42], [1777, 0.35], [2503, 0.25]]) if (n >= late) wet[n] += part * (dry[n - late] + 0.3 * wet[n - late]);
+    wet[n] = low += 0.3 * (wet[n] - low);
+  }
+  return dry.map((one, n) => (one + 0.35 * wet[n]) * Math.min(1, (dry.length - n) / 2400));
+}
 
 function moment(event) {
   if (event.ack !== undefined) return has(event.ack);
@@ -256,11 +303,11 @@ function moment(event) {
   }
   if (event.is_ === "beat") ack();
   if (event.is_ === "late") cue("late");
-  if (event.is_ === "works" && call) types(call, event.owes);
   if (event.is_ === "life") {
     if (call && life.owes && !event.owes) call.asked = false;  // a message can end with no word to him
     life = event;
-    $("cost").textContent = `All talks so far cost $${life.cost.toFixed(2)}`;
+    if (call) call.cost ??= life.cost;
+    $("cost").textContent = `${call ? `$${(life.cost - call.cost).toFixed(2)} this call, ` : ""}$${life.cost.toFixed(2)} in total`;
     if (!queue.some(one => one.kind === EVENT)) $("voice").value = life.voice;
   }
   paint();
@@ -269,37 +316,38 @@ function hear({ is_, text, n, left, rate: hz }) {
   if (is_ === "furb" && !shown.has(n)) shown.set(n, add("furb", text));
   const now = call ?? {};
   switch (is_) {
-    case "furb": now.asked = false; break;
+    case "furb": now.asked = false; now.soon = Date.now() + 4000; break;
     case "item": rate = hz; break;
     case "hears": [now.hearing, now.writing] = [true, false]; draft(now); break;
     case "writes": now.writing = true; break;
     case "words": draft(now, text); break;
     case "goes": now.hearing = now.writing = false; if (!now.words) draft(now, null); break;
     case "cut": if (call) cut(call); [now.hearing, now.writing] = [false, true]; unheard(n, left); break;
-    case "sent": case "waits": now.asked = true; now.writing = false; draft(now, null); add(is_ === "sent" ? "you" : "you held", text); cue("taken"); break;
+    case "sent": case "waits": now.asked = true; now.writing = false; add(is_ === "sent" ? "you" : "you held", text, now.draft); now.draft = now.words = undefined; cue("taken"); break;
     case "beside": beside(text); break;
     case "error": add("error", text);
   }
   paint();
 }
 
-function add(kind, text) {
-  const one = document.createElement("p");
+function add(kind, text, one = document.createElement("p")) {
+  const feed = $("feed"), was = feed.offsetHeight;
   one.className = kind;
-  one.append(text);
-  $("feed").append(one);
-  one.scrollIntoView({ block: "end" });
+  one.textContent = text.replace(/ (?=[:;?!»])/g, "\u00a0");
+  if (!one.isConnected) feed.append(one);
+  feed.parentNode.scrollTo({ top: 0, behavior: "smooth" });
+  if (was && !calm.matches) feed.animate([{ translate: `0 ${feed.offsetHeight - was}px` }, { translate: 0 }], { duration: 350, easing: "cubic-bezier(0.3, 0, 0.1, 1)" });
   return one;
 }
 function draft(now, text = "") {
-  if (text === null) { now.draft?.remove(); now.draft = now.words = null; return; }
-  now.draft ??= add("you draft", "");
+  if (text === null) { now.draft?.remove(); now.draft = now.words = undefined; return; }
   now.words = [now.words, text].filter(Boolean).join(" ");
-  now.draft.textContent = `${now.words} …`;
+  if (!now.words) return;
+  now.draft = add("you draft", `${now.words}…`, now.draft);
 }
 function beside(text) {
-  const one = add("beside", `Beside you: ${text}`), mine = document.createElement("button");
-  mine.textContent = "That was me";
+  const one = add("beside", `Another voice, not sent: “${text}”`), mine = document.createElement("button");
+  mine.textContent = "It was me, send it";
   mine.onclick = () => { one.remove(); tell({ mine: text }); };
   one.append(mine);
 }
@@ -310,50 +358,118 @@ function unheard(n, left) {
   one.replaceChildren(text.slice(0, -left), rest);
 }
 
-const level = loud => $("main").style.setProperty("--level", Math.min(1, loud).toFixed(2));
 function stands(now) {
-  const kept = Math.round(queue.filter(one => one.kind !== EVENT).length / 10), wait = kept > 1 ? ` ${kept} s wait on this phone.` : "";
-  if (!now) return ["off", queue.length ? "Sending what you said" : "Tap to talk", wait];
-  if (!now.ready) return ["opening", "Asking for the microphone"];
-  if (!now.hearing && [...now.playing].some(one => one.voice)) return ["speaking", "Speaking", "Speak, or tap to stop it"];
-  if (now.muted) return ["muted", "Muted"];
-  if (!on) return lost ? ["lost", navigator.onLine ? "Your Mac does not answer" : "No connection", `Keep talking. I record it, and send it when the connection is back.${wait}`] : ["opening", "Connecting"];
-  if (now.writing) return ["writing", "Heard you"];
-  if (now.hearing) return ["hearing", "Hearing you", "Tap when you are done, or just stop"];
-  if (now.asked) return ["thinking", life.waits ? "It waits for furb" : "furb is thinking", life.why];
-  return ["listening", "Listening", life.down ? `furb is away: ${life.down}` : life.why];
+  if (!now) return ["off", ...(wants ? ["Not ready yet", wants] : queue.length && !ended[1] ? ["Sending what you said"] : ended)];
+  if (!now.ready || !on && !lost && !now.muted) return ["opening", "Connecting"];
+  if (!now.hearing && now.row.length) return ["speaking", "Speaking", "Talk or tap to interrupt"];
+  if (now.muted) return ["muted", "Muted", "furb does not hear you"];
+  if (!on) return ["lost", navigator.onLine ? "Your Mac does not answer" : "No connection", "Keep talking. What you say is kept and sent later."];
+  if (now.hearing) return ["hearing", "Hearing you"];
+  if (life.down) return ["lost", "furb is away", "Keep talking. What you say waits for it."];
+  if (wants) return ["lost", "Not ready yet", wants];
+  if (now.writing || now.asked || now.soon > Date.now() || life.works && life.why?.startsWith("furb ")) return ["thinking", "Thinking"];
+  if (life.works) return ["works", life.why, `${life.long ?? ""}You can go on talking.`];
+  return ["listening", "Listening", life.why];
 }
 function paint() {
-  // The voice waits while he speaks. An iPhone repeats the last moment of a stream that stands, so it is mute too.
-  if (call?.ready) { call.out[call.hearing ? "suspend" : "resume"](); $("out").muted = Boolean(call.hearing); }
-  const [state, words, more] = stands(call);
+  if (call?.ready) (call.hearing ? holds : plays)(call);
+  const [state, words, more = ""] = stands(call);
   $("main").dataset.state = state;
-  $("state").textContent = words;
-  $("life").textContent = more ?? "";
-  $("sign").setAttribute("d", state === "speaking" ? "M7 7h10v10H7z" : state === "off" || state === "muted" ? "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" : "");
-  $("link").className = on ? "on" : lost ? "gone" : "";
-  $("link").textContent = on ? "Connected" : lost ? "Trying again" : "Not connected";
-  $("mute").ariaPressed = Boolean(call?.muted);
-  for (const id of ["mute", "end"]) $(id).classList.toggle("away", !call?.ready);
+  $("main").ariaLabel = { off: "Talk", speaking: "Stop the voice", hearing: "I am done", muted: "Unmute" }[state] ?? "furb";
+  if ($("state").textContent !== words) $("state").textContent = words;
+  const life = $("life"), at = more === wants && /\S+\.ai\S+/.exec(more);
+  if (life.textContent !== more) life.textContent = more;
+  at ? life.href = `https://${at}` : life.removeAttribute("href");
+  $("mute").className = call?.muted ? "muted" : "";
+  $("mute").lastChild.data = !call ? "Talk" : call.muted ? "Unmute" : "Mute";
+  $("foot").style.visibility = (call ? call.ready : !wants) ? "" : "hidden";
+  $("main").disabled = !call && wants;
 }
 setInterval(() => {
   if (socket && Date.now() - seen > 10000) socket.onclose({});  // a phone that changes its network can leave a dead line open
-  if (call?.playing.size) ack();
+  if (call?.row.length) ack();
+  if (call?.ready) {  // the system can hold the sound by itself: then the phone is mute until it runs again
+    const { currentTime } = call.out;
+    $("out").muted = currentTime === call.clock;
+    if ($("out").muted) { call.out.suspend(); call.out.resume(); }  // WebKit can call it running while it stands
+    call.clock = currentTime;
+  }
   paint();
 }, 500);
+// What his account lacks stands there before he speaks.
+const asks = async () => { wants = await fetch("/wants").then(got => got.ok ? got.text() : "", () => wants); paint(); };
+setInterval(() => wants && asks(), 5000);
+document.onvisibilitychange = () => document.hidden || (asks(), call?.ready && lit(call));
+asks();
 $("main").onclick = () => {
   const { state } = $("main").dataset;
   if (!call) return start();
   if (state === "muted") $("mute").click();
   if (state === "speaking") { cut(call); tell({ stop: true }); }
-  if (state === "hearing" || state === "writing") { rest(); tell({ done: true }); }
+  if (state === "hearing") { rest(); tell({ done: true }); }
   paint();
 };
 $("end").onclick = () => stop();
-$("mute").onclick = () => { if (call.muted = !call.muted) rest(); else cue("listen"); paint(); };
-$("set").onclick = () => $("sheet").showModal();
+$("mute").onclick = () => { if (!call) return start(); if (call.muted = !call.muted) rest(); else cue("listen"); paint(); };
 $("only").onchange = () => tell({ all: !$("only").checked });
 $("voice").onchange = () => tell({ voice: $("voice").value });
+
+// The logo lives: light runs around it, faster while somebody works, and with the voice that sounds its λ tilts and waves of light go in while he speaks, out while furb does. Then it is blue. It has no light while no call is open, and is gray when he closed the microphone.
+const LIGHT = `precision highp float; uniform vec2 box; uniform float time, turn, loud, gray, rest, his;
+float line(vec2 p, vec2 b) { return length(p - b * clamp(dot(p, b) / dot(b, b), 0., 1.)); }
+float bow(vec2 p) { vec2 q = p + vec2(.523, .038); return dot(q, vec2(-.147, -.989)) > .219 * length(q) ? abs(length(q) - .475) : length(p + vec2(.997, .073)); }
+void main() {
+  float size = .72 + .06 * loud, soft = 2. / box.x / size, tilt = .14 * loud * sin(3. * time);
+  vec2 q = (2. * gl_FragCoord.xy / box - 1.) * vec2(1, -1) / size, l = mat2(cos(tilt), -sin(tilt), sin(tilt), cos(tilt)) * q;
+  float far = length(q), lambda = min(min(min(bow(l), bow(-l)), line(l, vec2(-.27, .468))), min(line(l, vec2(.08, .209)), line(l, vec2(-.08, -.209))));
+  float ink = smoothstep(soft, -soft, min(abs(far - 1.), lambda) - .125), light = dot(q, vec2(sin(turn), cos(turn)));
+  float waves = .13 + .05 * light + loud * (.12 + .1 * sin(7. * (1. - 2. * his) * far - 3. * time));
+  float all = max(ink, far < 1.125 ? waves : .6 * loud * exp(9. * (1.125 - far)) * smoothstep(1. / size, .9 / size, far));
+  vec3 color = mix(mix(vec3(.46, .3, .92), vec3(.74, .62, 1), smoothstep(-.9, .9, light)), vec3(.55, .47, .8), rest);
+  color = mix(color, color.yxz, his);
+  gl_FragColor = vec4(mix(color, vec3(.4 + .5 * color.x), gray), 1) * all;
+}`;
+const orb = $("orb"), wave = new Float32Array(1024), calm = matchMedia("(prefers-reduced-motion: reduce)"), moves = { time: 0, turn: 0, loud: 0, gray: 0, rest: 1, his: 0, busy: 0, at: 0 };
+let gl, at;
+function lights() {
+  gl = orb.getContext("webgl");
+  if (!gl) return;
+  const all = gl.createProgram();
+  for (const [kind, code] of [[gl.VERTEX_SHADER, "attribute vec2 a; void main() { gl_Position = vec4(a, 0, 1); }"], [gl.FRAGMENT_SHADER, LIGHT]]) {
+    const one = gl.createShader(kind);
+    gl.shaderSource(one, code); gl.compileShader(one); gl.attachShader(all, one);
+  }
+  gl.linkProgram(all); gl.useProgram(all);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  at = Object.fromEntries(["box", ...Object.keys(moves)].map(one => [one, gl.getUniformLocation(all, one)]));
+}
+function draws(when) {
+  requestAnimationFrame(draws);
+  const { state } = $("main").dataset, step = Math.min(0.05, (when - moves.at) / 1000), wide = Math.round(orb.clientWidth * devicePixelRatio);
+  const goes = (key, to, pace) => moves[key] += (to - moves[key]) * (1 - Math.exp(-pace * step));
+  const from = state === "speaking" ? call.eye : ["listening", "works", "hearing", "lost"].includes(state) ? call.ear : null, breath = calm.matches || !from ? 0 : 0.15 + 0.15 * Math.sin(when / 640);
+  from?.getFloatTimeDomainData(wave);
+  const loud = from ? Math.min(1, 5 * Math.sqrt(wave.reduce((sum, one) => sum + one * one, 0) / wave.length)) : 0;
+  moves.at = when;
+  goes("loud", Math.max(loud, breath), loud > moves.loud ? 9 : 4);
+  goes("gray", { muted: 1, lost: 0.5 }[state] ?? 0, 5);
+  goes("rest", { off: 1, opening: 0.5 }[state] ?? 0, 4);
+  goes("his", +(state === "hearing"), 8);
+  goes("busy", calm.matches ? 0 : { opening: 3.5, thinking: 3.5, works: 1.5 }[state] ?? 0.4, 3);
+  moves.time += calm.matches ? 0 : step * (0.7 + 2 * moves.loud) * (1 - 0.8 * moves.gray);
+  moves.turn += step * moves.busy;
+  if (!gl || !wide) return;
+  if (orb.width !== wide) { orb.width = orb.height = wide; gl.viewport(0, 0, wide, wide); }
+  gl.uniform2f(at.box, wide, wide);
+  for (const key in moves) gl.uniform1f(at[key], moves[key]);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+orb.addEventListener("webglcontextlost", event => event.preventDefault());
+orb.addEventListener("webglcontextrestored", lights);
+lights();
+requestAnimationFrame(draws);
 // What an earlier page could not send goes first.
 kept(store => store.getAll()).then(old => { queue.unshift(...old.map(one => ({ ...one, sent: false }))); dial(); });
 </script>

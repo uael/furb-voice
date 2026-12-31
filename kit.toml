@@ -1,39 +1,40 @@
-title = "Voice from your phone"
-about = "Talk with a session from your phone: a page in your Tailscale network hears you, and one voice answers while the work goes on."
-size = { tokens = 30500, why = "the server of the talk, the page of the phone, and its play. An answer goes on where it broke off, and the voice does not hear itself" }
+title = "Voice"
+about = "Lets you talk with a session from your phone. You speak out loud and hear its answers while the work goes on."
+size = { tokens = 34000, why = "the server of the talk, the page of the phone, and its play. An answer goes on where it broke off, and the voice does not hear itself" }
 
 [settings.model]
 title = "Model that answers"
 type = "model"
 default = "opus/low"
-about = "The model that answers you. What counts is how soon it speaks: all work goes to your session"
+about = "The model that speaks with you. A fast one is best, since your session does the work"
 
 [settings.voice]
 title = "Voice"
 type = "Marie or Marie, happy or Marie, curious or Hélène or Camille or Chloé or Céleste"
 default = "Marie"
-about = "The voice that you hear. The page sets it too, as do your words in a call"
+about = "You can also change it on the page, or ask for another one during a call"
 
 [settings.pace]
-title = "Pace of the voice"
+title = "Speed of the voice"
 type = "number"
 default = 1
-words = { "1" = "as the voice speaks", "*" = "* times as fast" }
-about = "From 0.6 to 2. In a call you can ask for it"
+words = { "1" = "normal speed", "*" = "* times as fast" }
+about = "From 0.6 to 2. You can also ask for it during a call"
 
 [settings.paused]
 title = "Paused"
 type = "text"
 default = ""
-about = "What the voice says in a pause. All else waits until you tell it to go on"
+about = "What it said when you asked for a pause. While this is set, it says nothing else"
 
 [settings.port]
-title = "Page port"
+title = "Port for your phone"
 type = "number"
 default = 7790
+about = "Open on this machine alone. Tailscale passes it on to your phone"
 
 [settings.hearing]
 title = "Model that hears you"
 type = "text"
 default = "elevenlabs/scribe-v2"
-about = "The model of OpenRouter that writes down what you say. The key is that of your account openrouter in kits.providers.accounts, else OPENROUTER_API_KEY"
+about = "The OpenRouter model that writes down what you say. It uses the key of your OpenRouter account in furb, else OPENROUTER_API_KEY"
