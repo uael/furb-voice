@@ -49,12 +49,12 @@ def people():
 HE, OTHER = 90, 99  # far from each other
 
 @functools.cache
-def sound(*texts, by=HE, rest=1.7):
+def sound(*texts, by=HE, rest=1.7, later=1):
   """His words, with so many seconds between them."""
   parts = []
   for text in texts:
     got = people().generate(text, sid=by)
-    parts.append(audioop.ratecv(array.array("h", [int(one * 32767) for one in got.samples]).tobytes(), 2, 1, got.sample_rate, 16000, None)[0])
+    parts.append(audioop.ratecv(array.array("h", [int(one * 32767 * (later if parts else 1)) for one in got.samples]).tobytes(), 2, 1, got.sample_rate, 16000, None)[0])
   return bytes(int(rest * 16000) * 2).join(parts)
 
 class Speech(http.server.BaseHTTPRequestHandler):
@@ -62,6 +62,7 @@ class Speech(http.server.BaseHTTPRequestHandler):
   def do_POST(self):
     asked, on = json.loads(self.rfile.read(int(self.headers["Content-Length"]))), self.server
     if no := on.no and on.no.pop(0): return self.send_error(no)
+    on.paths.append(self.path)
     if "input" in asked:
       on.read.append(asked)
       return self.gives(b"\0\x10\0\xf0" * (800 * len(asked["input"])), "audio/pcm;rate=24000")
@@ -84,7 +85,7 @@ class Speech(http.server.BaseHTTPRequestHandler):
 class Talk(World):
   def __init__(self, browser, replies, plant=("", "")):
     self.browser, self.page, self.speech = browser, None, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Speech)
-    self.speech.texts, self.speech.given, self.speech.heard, self.speech.read, self.speech.no, self.speech.slow, self.speech.key, self.speech.filled = [], {}, [], [], [], 0, "none", 2
+    self.speech.texts, self.speech.given, self.speech.heard, self.speech.read, self.speech.no, self.speech.slow, self.speech.key, self.speech.filled, self.speech.paths = [], {}, [], [], [], 0, "none", 2, []
     threading.Thread(target=self.speech.serve_forever, daemon=True).start()
     with socket.create_server(("127.0.0.1", 0)) as free: self.port = free.getsockname()[1]
     self.kit = kit = shutil.copytree(HERE, pathlib.Path(tempfile.mkdtemp(), "voice"), ignore=shutil.ignore_patterns(".git", "check.py", "try.py"))
@@ -205,9 +206,9 @@ def nod(w):
 
 @story("quiet = 3.5", "quiet = 0.8", 'say("I look.")')
 def pause(w):
-  """A pause in the middle of a sentence does not end his turn"""
-  w.says("I want you to", "look at all the tests.", rest=2.9)
-  w.sees("I want you to look at all the tests.")
+  """A pause in the middle of a sentence ends no turn of his, also when he goes on softly"""
+  w.says("In this project of today I want you to", "look at all the tests of the project.", rest=2, later=0.1)
+  w.sees("In this project of today I want you to look at all the tests of the project.")
   w.sees("I look.")
 
 @story("self.phone.seen > self.fed + 1", "False", 'say("I look.")')
@@ -268,8 +269,8 @@ def calm(w):
   time.sleep(10)
   parts = w.page.evaluate("ear")
   loud = [turns for peak, turns in parts if peak > 0.004]
-  assert len(loud) < len(parts) / 2, f"it sounds in {len(loud)} of {len(parts)} moments"
-  assert max(peak for peak, _ in parts) < 0.12 and max(loud) < 60, f"the sound is loud or sharp: {parts}"
+  assert len(loud) < len(parts) / 2, parts
+  assert max(peak for peak, _ in parts) < 0.12 and max(loud) < 60, parts
 
 @story("(call.hearing ? holds : plays)(call)", "(call.hearing ? now => now.out.suspend() : now => (now.out.resume(), plays(now)))(call)", LONG)
 def flows(w):
@@ -284,7 +285,7 @@ def flows(w):
   before = w.page.evaluate("call.out.currentTime")
   time.sleep(1.5)
   went = w.page.evaluate("call.out.currentTime") - before
-  assert went > 1, f"the stream went on for {went:.1f} s of 1.5"
+  assert went > 1, went
   assert max(peak for peak, _ in w.page.evaluate("ear")) < 0.01, "the voice sounds over his words"
 
 @story("self.back or clock() - self.last > AWAY", "False", 'say("I count them.")', 'say("The red door is painted.")')
@@ -313,7 +314,7 @@ def lost(w):
   w.sees("I note all of it.", seconds=60)
   assert w.given().count(text) == 1 and w.page.inner_text("#feed").count(text) == 1
   long = sum(len(one) for one in w.speech.heard) / len(sound(text))
-  assert long > 0.95, f"only {long:.0%} of his sound was heard"
+  assert long > 0.95, long
   assert {"lost", "back", "taken"} <= {*w.cues()}, w.cues()
   w.phoned()
   w.says("I am here again after that call.")
@@ -394,14 +395,48 @@ def wants(w):
 @story("self.pays(model, usd)", "pass", 'say("Good.")')
 def cost(w):
   """He sees what all of it cost, and where he fills an empty account, which loses no word. A quiet costs nothing"""
-  w.speech.no = [402, 402, 0, 503]
+  w.speech.no = [503, 402, 503, 0, 503]
   w.says(COUNT)
   w.sees("openrouter.ai/settings/credits")
-  w.sees("Good.")
+  w.sees("Good.", seconds=40)
   w.page.click("#set")
   w.sees("$0.75", "#sheet")
   time.sleep(5)
   assert (len(w.speech.heard), len(w.speech.read)) == (1, 1), "a quiet was paid"
+
+@story("if first:", "if 0:", 'say("I have it.")')
+def kept(w):
+  """Kept sound is sent, and an unwritten piece holds up none"""
+  w.says("No.")
+  w.speech.texts[-1] = None
+  w.sees("say it again")
+  w.speech.no = [503] * 3
+  w.says(COUNT)
+  time.sleep(5)
+  w.dies()
+  w.speech.no.clear()
+  w.sees("I have it.", seconds=60)
+
+@story("url = common.listed(at)", "url = {}", 'say("Good.")', 'say("Fine.")')
+def own(w):
+  """A lent computer hears and speaks, and once it is gone OpenRouter does, and he hears why"""
+  (kept := w.home / "providers/lists").mkdir(parents=True, exist_ok=True)
+  lends = lambda port: (kept / "pc.json").write_text(json.dumps({name: {"url": f"http://127.0.0.1:{port}"} for name in ("ears", "mouth")}))
+  lends(w.speech.server_port)
+  w.step('set kits.voice.hearing "pc/ears, elevenlabs/scribe-v2"')
+  w.step('set kits.voice.speaking "pc/mouth"')
+  w.speech.key, key = "out", w.speech.key
+  assert not urllib.request.urlopen(f"http://127.0.0.1:{w.port}/wants").read()
+  w.speech.key = key
+  w.says(COUNT)
+  w.sees("Good.", seconds=40)
+  w.listens(40)
+  assert {"/v1/audio/transcriptions", "/v1/audio/speech"} == set(w.speech.paths) and "voice" not in w.speech.read[0]
+  lends((it := socket.create_server(("127.0.0.1", 0))).getsockname()[1])
+  w.says("And now?")
+  w.sees("pc does not answer", seconds=20)
+  w.sees("Fine.", seconds=40)
+  assert "/audio/transcriptions" in w.speech.paths
 
 @story("raise web.HTTPForbidden", "web.HTTPForbidden")
 def guard(w):

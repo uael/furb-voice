@@ -3,16 +3,18 @@
 # requires-python = ">=3.13,<3.15"
 # dependencies = ["aiohttp", "audioop-lts", "numpy", "onnxruntime", "python-stretch", "segno", "sherpa-onnx", "transformers"]
 # ///
-"""The server of the voice: one more face of furb, between his phone and the session that speaks. agent.py runs it there.
+"""One more face of furb, between his phone and the session that speaks. agent.py runs it there.
 
 What he says stands in `sound-<n>` from before his phone forgets it until message <n> of him is in the log, so a kill loses no word and says none twice."""
-import asyncio, base64, collections, contextlib, difflib, io, itertools, json, os, pathlib, re, secrets, shutil, struct, subprocess, time, types, urllib.request, wave
+import asyncio, base64, collections, contextlib, difflib, io, itertools, json, os, pathlib, re, secrets, shutil, struct, subprocess, sys, time, types, urllib.request, wave
 import aiohttp, audioop, numpy as np, onnxruntime, python_stretch, segno, sherpa_onnx
 from aiohttp import web
 from transformers import WhisperFeatureExtractor
+sys.path.append(os.path.join(os.environ["FURB_ROOT"], "kits/providers"))
+import common
 
 HERE, HOME, SESSION = pathlib.Path(__file__).parent, pathlib.Path(os.environ["FURB_HOME"]), os.environ["FURB_SESSION"]
-PAGE = (HERE / "page.html").read_text()  # its folder can go while it runs
+PAGE = (HERE / "page.html").read_text()
 KEPT = HOME / "voice"
 SOUND, EVENT, BEHIND = 0, 1, 2
 MARIE, INWORLD = "mistralai/voxtral-mini-tts-3-1", "inworld/inworld-tts-2-flash"
@@ -20,7 +22,7 @@ VOICES = {"Marie": (MARIE, "fr_marie_neutral"), "Marie, happy": (MARIE, "fr_mari
   "Hélène": (INWORLD, "Hélène"), "Camille": (INWORLD, "Camille"), "Chloé": (INWORLD, "Chloe"), "Céleste": (INWORLD, "Celeste")}
 MODELS = ["https://github.com/k2-fsa/sherpa-onnx/releases/download/" + one for one in ("asr-models/silero_vad.onnx", "speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx")] + ["https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/smart-turn-v3.2-cpu.onnx"]
 HOST = "https://openrouter.ai/api/v1"
-WANTS = {401: "The voice needs your account of OpenRouter: in furb, type /login openrouter", 402: "Your account of OpenRouter is empty: fill it at openrouter.ai/settings/credits"}
+WANTS = {401: "The voice needs your account of OpenRouter: in furb, type /login openrouter", 402: "OpenRouter holds your credit back for a while, or it is used up: openrouter.ai/settings/credits"}
 QUIET = 0.8  # ends a piece
 WAIT = 8  # so long he waits before a sound says that somebody works
 AWAY = 600  # so long with no word of his, and what the others told is news
@@ -48,7 +50,7 @@ class Kept(dict):
     os.replace(KEPT / "part", KEPT / "kept")
 
 class Ears:
-  """What hears him on this machine, at no cost: where speech is, whether he finished, and whose voice it is."""
+  """What hears him on this machine: where speech is, whether he finished, and whose voice it is."""
   def __init__(self):
     vad, who, turn = map(fetch, MODELS)
     how = sherpa_onnx.VadModelConfig(sample_rate=16000)
@@ -103,7 +105,7 @@ class Phone:
     self.out.append((self.last, kind, payload, row))
     self.wake.set()
   def tell(self, is_, row=0, **more):
-    with (KEPT / "moments.jsonl").open("a") as file: file.write(json.dumps([time.time(), is_]) + "\n")  # how long he waits, with none of his words
+    with (KEPT / "moments.jsonl").open("a") as file: file.write(json.dumps([time.time(), is_]) + "\n")  # his waits, without words
     self.put(EVENT, json.dumps({"is_": is_, **more}).encode(), row)
   def has(self, number):
     while self.out and self.out[0][0] <= number:
@@ -128,9 +130,32 @@ class Phone:
           payload, self.index = struct.pack("<hH", first, self.index) + swap(packed), index
         with contextlib.suppress(ConnectionError, RuntimeError): await self.socket.send_bytes(struct.pack("<IB", number, kind) + payload)
 
+async def comes(got):
+  while part := await asyncio.to_thread(got.read1, 1 << 16): yield part
+
+class Refused(Exception): """For good, such as a model that is gone: sent again, it only holds back what follows."""
 class Speech:
-  """The two models that are paid: one writes down what he says, one reads aloud. Only a host that keeps nothing gets either."""
-  def __init__(self, talk): self.talk, self.http, self.paid = talk, aiohttp.ClientSession(), KEPT / "paid.jsonl"
+  """His lent model, else a paid one at a host that keeps nothing."""
+  def __init__(self, talk): self.talk, self.http, self.paid, self.mute = talk, aiohttp.ClientSession(), KEPT / "paid.jsonl", {}
+  def lent(self, names):
+    for name in filter(None, map(str.strip, names.split(","))):
+      at, _, model = name.partition("/")
+      url = common.listed(at).get(model, {}).get("url")
+      if url and clock() >= self.mute.get(at, 0): yield at, model, url
+  @contextlib.asynccontextmanager
+  async def his(self, names, path, **body):
+    for at, model, url in self.lent(names):
+      answer = common.opened(url + "/v1" + path, {**body, "model": model}, {}, 5)
+      try: got = await asyncio.to_thread(answer.__enter__)
+      except OSError:
+        if at not in self.mute: self.talk.phone.tell("error", text=f"{at} does not answer: OpenRouter takes over, which costs")
+        self.mute[at] = clock() + 30
+        continue
+      self.mute.pop(at, None)
+      try: yield got
+      finally: answer.__exit__(None, None, None)
+      return
+    yield None
   def head(self):
     place = next((one.get("key") for one in self.talk.settings.get("kits.providers.accounts") or [] if one.get("of", one["name"]) == "openrouter"), None) or {"env": "OPENROUTER_API_KEY"}
     key = os.environ.get(place["env"], "") if "env" in place else subprocess.run(["cat", os.path.expanduser(place["file"])] if "file" in place else ["security", "find-generic-password", "-w", "-s", place["keychain"]], capture_output=True, text=True).stdout
@@ -140,46 +165,49 @@ class Speech:
     with self.paid.open("a") as file: file.write(json.dumps({"at": time.time(), "model": model, "usd": usd}) + "\n")
   def sum(self): return sum(json.loads(row)["usd"] or 0 for row in self.paid.read_text().splitlines()) if self.paid.exists() else 0
   async def wants(self, _):
-    """What his account of OpenRouter lacks, before he speaks. When it does not answer nothing is said."""
-    code = 0
+    if all(any(self.lent(self.talk.settings["kits.voice." + way])) for way in ("hearing", "speaking")): return web.Response()
     with contextlib.suppress(aiohttp.ClientError, OSError, KeyError, ValueError):
       async with self.http.get(HOST + "/credits", headers=self.head(), timeout=aiohttp.ClientTimeout(total=5)) as got:
         code = got.status
         if code == 200: code = 402 * ((has := (await got.json())["data"])["total_usage"] >= has["total_credits"])
-    return web.Response(text=WANTS.get(code, ""))
+        return web.Response(text=WANTS.get(code, ""))
+    return web.Response()
   async def surely(self, work):
     """Until it works, more and more rarely. He is told when it fails twice."""
     for n in itertools.count(1):
       try: return await work()
       except (aiohttp.ClientError, OSError, TimeoutError) as no:
+        print(f"speech: {type(no).__name__} {getattr(no, 'status', '')}", flush=True)  # never its repr, which holds the key
         if n == 2: self.talk.phone.tell("error", text=f"{WANTS.get(getattr(no, 'status', 0)) or f'The models of speech do not answer: {no}'}. Nothing is lost: it is tried again.")
         await asyncio.sleep(min(2 ** n, 60))
+  async def takes(self, what, request, *also):
+    got = await request
+    if got.status in (400, 404, 413, 422, *also): raise Refused(f"{what}: {got.status} {(await got.text())[:200]}")
+    got.raise_for_status()
+    return got
   async def writes(self, pcm):
     with wave.open(out := io.BytesIO(), "wb") as file:
       file.setparams((1, 2, 16000, 0, "NONE", None))
       file.writeframes(pcm)
-    model = self.talk.settings["kits.voice.hearing"]
+    names = self.talk.settings["kits.voice.hearing"]
     async def work():
-      async with self.ask("/audio/transcriptions", model=model, input_audio={"data": base64.b64encode(out.getvalue()).decode(), "format": "wav"}, prompt="\n".join(self.talk.said) or "furb", keyterms=[one for one in self.talk.others if len(one) < 30][:100]) as got:
-        if got.status == 400: return ""  # it refuses this sound for good, and what he says next must not wait behind it
-        got.raise_for_status()
-        told = await got.json()
-        self.pays(model, (told.get("usage") or {}).get("cost"))
-        return re.sub(r"\([^)]*\)|\[[^]]*\]", " ", told["text"]).strip()
+      body = {"input_audio": {"data": base64.b64encode(out.getvalue()).decode(), "format": "wav"}, "prompt": "\n".join(self.talk.said) or "furb", "keyterms": [one for one in self.talk.others if len(one) < 30][:100]}
+      async with self.his(names, "/audio/transcriptions", **body) as own:
+        if own: told = json.loads(await asyncio.to_thread(own.read))
+        else:
+          model = names.split(",")[-1].strip()
+          async with await self.takes("the model that hears", self.ask("/audio/transcriptions", model=model, **body)) as got: told = await got.json()
+          self.pays(model, (told.get("usage") or {}).get("cost"))
+      return re.sub(r"\([^)]*\)|\[[^]]*\]", " ", told["text"]).strip()
     return await self.surely(work)
   async def reads(self, text, name, pace=1):
     """The sound of a text, as (samples, rate) while it comes. A pace needs the whole of it."""
     model, voice = VOICES.get(name) or VOICES["Marie"]
-    async def work():
-      got = await self.ask("/audio/speech", model=model, voice=voice, input=text, response_format="pcm")
-      if got.status not in (200, 400, 403, 404): got.raise_for_status()
-      return got
-    got = await self.surely(work)
-    async with got:
-      if got.status != 200: raise ValueError(f"The voice cannot speak: {got.status} {(await got.text())[:200]}")
-      asyncio.create_task(self.price(model, got.headers.get("X-Generation-Id")))
+    body = {"input": text, "response_format": "pcm"}
+    async with self.his(self.talk.settings["kits.voice.speaking"], "/audio/speech", **body) as own, contextlib.nullcontext(own) if own else await self.surely(lambda: self.takes("The voice cannot speak", self.ask("/audio/speech", model=model, voice=voice, **body), 403)) as got:
+      if not own: self.talk.begins(self.price(model, got.headers.get("X-Generation-Id")))
       rate, held = int((re.search(r"rate=(\d+)", got.headers.get("Content-Type", "")) or [0, 24000])[1]), b""
-      async for part in got.content.iter_any():
+      async for part in comes(own) if own else got.content.iter_any():
         held += part
         while pace == 1 and len(held) >= rate // 5 * 2: part, held = held[:rate // 5 * 2], held[rate // 5 * 2:]; yield part, rate
       if pace != 1 and held:
@@ -203,37 +231,35 @@ class Talk:
   def __init__(self):
     self.kept, self.phone, self.ears, self.furb, self.speech = Kept(), Phone(self.heard), Ears(), Furb(self.told), Speech(self)
     self.settings, self.states, self.others, self.said = {}, {SESSION: {"runs": [], "cost": 0}}, {}, collections.deque(maxlen=12)
-    self.held, self.passed = "", self.kept.setdefault("passed", {})  # the pause of which he heard, and of each question its row, whether nobody can undo it, and what he has to say yes to. It is written with the next word that he heard
-    self.pieces, self.speaks, self.amid, self.behind, self.hurry = [], False, False, False, False  # what he says now
-    self.owed, self.queue, self.aside, self.missed, self.mouth, self.row = {}, [], set(), [], None, 0  # by its row, what he did not hear yet
+    self.held, self.passed = "", self.kept.setdefault("passed", {})  # the pause heard, and per question: row, whether final, what he must say yes to
+    self.pieces, self.sounds, self.speaks, self.amid, self.behind, self.hurry = [], *[False] * 5
+    self.owed, self.queue, self.aside, self.missed, self.mouth, self.row = {}, [], set(), [], None, 0  # unheard, by row
     self.fed = self.broke = self.ended = self.calm = self.last = self.first = self.until = self.sung = self.spoke = self.asked = self.back = 0
     self.kept.setdefault("news", time.time())  # up to when he knows what the others told
     self.text, self.whole, self.echo, self.begun = "", 1, [], (0, 0)  # what sounds now, its seconds, the words that sounded as he began to speak, and the letters that an earlier call left of a row
     self.seen, self.sound, self.base = self.kept.get("told"), bytearray(), 0
     self.n = max([int(one.name[6:]) for one in KEPT.glob("sound-*")], default=1)
     self.file = open(KEPT / f"sound-{self.n}", "ab+", 0)
-    self.file.seek(0)
-    while part := self.file.read(3200): self.hears(part)
 
-  # His words.
   def hears(self, pcm):
     self.sound, self.fed, vad = self.sound + pcm, clock(), self.ears.vad
     vad.accept_waveform(floats(pcm))
-    loud = vad.is_speech_detected() and abs(floats(self.sound[-9600:])).max() > (self.kept.get("mine") or {"peak": 0})["peak"] / 4  # his softest words have 0.28 of it, a car 0.06
-    if not self.speaks and (loud or not vad.empty()):
-      self.broke = clock()
+    sounds = vad.is_speech_detected()
+    loud = sounds and abs(floats(self.sound[-9600:])).max() > (self.kept.get("mine") or {"peak": 0})["peak"] / 4  # his softest words have 0.28 of it, a car 0.06
+    if not self.hears_him: self.broke = clock()
+    if not self.sounds and (sounds or not vad.empty()):
       sounded, near = self.sounded() if self.broke < self.until + 1 else ("", "")
       self.echo = [] if "?" in sounded else words(near)
       self.amid = bool(self.echo) and self.first + 1 < self.broke < self.until - 1
-      if loud: self.phone.tell("hears")
+    if loud and not self.speaks: self.phone.tell("hears")
     while not vad.empty():
       start, end = max(vad.front.start - 4800, self.base), vad.front.start + len(vad.front.samples) + 3200
       vad.pop()
       self.ended = clock()
       self.pieces.append(types.SimpleNamespace(start=start, end=end, amid=self.amid, echo=self.echo, text=None, sure=0))
       self.phone.tell("writes")
-      asyncio.create_task(self.writes(self.pieces[-1]))
-    self.speaks = vad.is_speech_detected() and (self.speaks or loud)
+      self.begins(self.writes(self.pieces[-1]))
+    self.speaks, self.sounds = sounds and (self.speaks or loud), sounds
 
   @property
   def paused(self): return self.settings.get("kits.voice.paused", "")
@@ -242,11 +268,14 @@ class Talk:
   def hears_him(self): return self.speaks or any(one.text is None for one in self.pieces)
 
   async def writes(self, piece):
-    """A piece becomes words. A nod, a noise or somebody beside him lets the voice go on, and any other word ends it."""
+    """A nod, a noise or somebody beside him lets the voice go on."""
     cut = lambda start: bytes(self.sound[2 * (start - self.base):2 * (piece.end - self.base)])
     pcm, turn = cut(piece.start), floats(cut(self.pieces[0].start))
-    text, piece.sure, voice = await asyncio.gather(self.speech.writes(pcm), asyncio.to_thread(self.ears.ended, turn), asyncio.to_thread(self.ears.voice, floats(pcm)))
-    other = self.other(floats(pcm), voice)
+    try: text, piece.sure, voice = await asyncio.gather(self.speech.writes(pcm), asyncio.to_thread(self.ears.ended, turn), asyncio.to_thread(self.ears.voice, floats(pcm)))
+    except Exception as no:
+      self.phone.tell("error", text=f"Not written down, say it again: {no if isinstance(no, Refused) else type(no).__name__}")
+      text, voice = "", None  # goes as noise
+    other = voice is not None and self.other(floats(pcm), voice)
     said = words(text)
     nod = not (left := self.meant(text)) or piece.amid and NODS >= left
     run = difflib.SequenceMatcher(None, said, piece.echo, False).find_longest_match().size
@@ -276,13 +305,13 @@ class Talk:
     return far and faint
 
   async def turns(self):
-    """What he said goes to the session once a quiet ends his turn, and only then its sound goes."""
+    """A quiet ends his turn and sends it, and only then its sound goes."""
     while True:
       await asyncio.sleep(0.05)
-      if self.ears.vad.is_speech_detected() and clock() - self.fed > 1:
-        if self.phone.seen > self.fed + 1 or clock() - self.fed > 60: self.hears(bytes(32000))  # it closed on the low end of his sentence, or died in a word
+      if self.sounds and clock() - self.fed > 1:
+        if self.phone.seen > self.fed + 1 or clock() - self.fed > 60: self.hears(bytes(32000))
         else: await self.phone.now("beat")
-      if self.hears_him or self.behind and clock() - self.fed < 3: continue
+      if self.hears_him or self.sounds or self.behind and clock() - self.fed < 3: continue
       if not self.pieces:
         if len(self.sound) > 2_000_000: self.drop(self.base + len(self.sound) // 2 - 16000)
         continue
@@ -307,33 +336,46 @@ class Talk:
     os.unlink(self.file.name)
     self.n, self.sound, self.base, self.file = self.n + 1, rest, end, open(KEPT / f"sound-{self.n + 1}", "ab", 0)
 
-  # What he hears.
+  def begins(self, work):
+    """A task that nobody awaits: he hears that it failed."""
+    def ends(task):
+      if not task.cancelled() and (no := task.exception()):
+        self.phone.tell("error", text=f"The voice failed: {type(no).__name__}")
+        task.result()
+    task = asyncio.create_task(work)
+    task.add_done_callback(ends)
+    return task
+
   def told(self, kind, what):
     if kind == "linked":
       self.furb.say("open", after=self.seen, most=1)
-      asyncio.create_task(self.asks())
-    if kind == "settings": self.settings = {one["key"]: one["value"] for one in what["keys"]}
+      self.begins(self.asks())
+    if kind == "settings":
+      first, self.settings = not self.settings, {one["key"]: one["value"] for one in what["keys"]}
+      if first:  # kept sound waits for them
+        self.file.seek(0)
+        while part := self.file.read(3200): self.hears(part)
     if kind == "state":
       self.states[what["id"]] = what
       if what["id"] == SESSION and what["read"] >= self.spoke and not any(one["name"][:5] == "reply" for one in what["runs"]): self.asked = False  # a message can end with no word to him
     if kind == "sessions":
       self.others |= {one[by]: one for one in what for by in ("id", "name")}
       for one in what:
-        if one["id"] != SESSION and one["said"] and one["said"]["who"][0] == "@" and one["said"]["at"] > self.kept["news"]: self.kept["news"] = one["said"]["at"]  # he typed there, so he saw what came before
-        if one.get("question") and one["id"] != SESSION: self.furb.say("open", most=1, **{"in": one["id"]})  # its state has the question whole
+        if one["id"] != SESSION and one["said"] and one["said"]["who"][0] == "@" and one["said"]["at"] > self.kept["news"]: self.kept["news"] = one["said"]["at"]  # typed there: seen
+        if one.get("question") and one["id"] != SESSION: self.furb.say("open", most=1, **{"in": one["id"]})
     for row in what["rows"] if kind == "rows" and what["in"] == SESSION else ():
       if row["row"] <= (self.seen or 0): continue
       self.seen = row["row"]
       if row["did"] == "said" and row["who"][0] == "@": self.spoke, self.asked, self.last = row["row"], True, clock()
       if row["did"] == "call" and row["kind"] == "say" and row["words"][0][:1] in ("", "@"):
-        if row["words"][1][:7] == "answer ": asyncio.create_task(self.answers(row["row"], *row["words"][1:]))
+        if row["words"][1][:7] == "answer ": self.begins(self.answers(row["row"], *row["words"][1:]))
         else: self.says(row["row"], row["by"], row["words"][2])
 
   async def asks(self):
     for one in ("sessions", "settings"): self.told(one, await self.furb.say(one))
 
   def says(self, n, by, text):
-    """An answer. One of a reply that began before his last words stands behind the answer to them, 10 s at most."""
+    """A reply begun before his last words waits for the answer to them."""
     if 0 < int((re.fullmatch(r"reply(\d+)", by) or [0, 0])[1]) < self.spoke: self.aside.add(n)
     else: self.asked = False
     self.owed[n] = text
@@ -361,7 +403,7 @@ class Talk:
       self.furb.say("run", f"news-{since}", code=f"tell('news', {text!r}, 'reply')\n")
 
   async def answers(self, n, about, said):
-    """Only a person answers what people are asked. This is his face, so it says his answer, and only when he spoke after the question. To what nobody can undo he says yes once more."""
+    """Only what he said after a question answers it, and what nobody can undo he says twice."""
     try:
       row, final, held = self.passed.get(about) or (1 << 60, None, None)
       if self.spoke <= row: raise ValueError("he said nothing since it came")
@@ -377,17 +419,17 @@ class Talk:
     self.kept["told"] = min(self.owed, default=self.seen + 1) - 1
 
   def left(self, wait):
-    """How many letters of what sounds now he has not heard, when so many seconds of its sound still wait."""
+    """The letters that sound now which he has not heard."""
     return round(len(self.text) * min(1, (self.whole - self.sung + max(wait, 0)) / (self.whole or 1)))
 
   def sounded(self):
-    """What he heard of it when he began to speak, with the sentence that sounded then, and the end of that."""
+    """What he heard as he began to speak, and the end of that."""
     at = len(self.text) - self.left(self.until - self.broke)
     end = re.compile(r"[.!?…]|$").search(self.text, at).end()
     return self.text[:end], self.text[max(at - 60, 0):end]
 
   def rest(self, n):
-    """What he still has to hear of an answer: all of it, or what follows from the phrase in which an earlier call or server broke off, and nothing when only its last words are left."""
+    """All of an answer, or what follows the phrase where it broke off."""
     text, (row, left) = self.owed[n], self.begun
     at = len(text) - left
     if n != row or at <= 0: return text
@@ -396,7 +438,7 @@ class Talk:
     return text[phrases[-1] if phrases and at - phrases[-1] < 90 else text.rfind(" ", 0, max(at - 30, 0)) + 1:]
 
   def hush(self):
-    """His words end the voice, and go to the session with what he did not hear: from the word that was cut, and nothing when only the last words were left."""
+    """His words end the voice. What he did not hear goes to the session."""
     left, text, self.text = self.left(self.until - self.broke), self.text, ""
     if self.mouth: self.mouth.cancel()
     self.owed.pop(self.row, None)
@@ -410,7 +452,7 @@ class Talk:
     while True:
       await asyncio.sleep(0.05)
       self.held = self.held and self.paused
-      word = "" if self.held else self.paused  # it comes with each pause, and again with each call
+      word = "" if self.held else self.paused
       if self.hears_him or self.pieces or not (word or self.queue and not self.paused) or not self.phone.socket or clock() < max(self.phone.calm, self.calm): continue
       n = 0 if word else min(self.queue, key=lambda n: (n in self.aside, n))
       if n in self.aside and self.asked and clock() < self.last + 10: continue
@@ -437,7 +479,6 @@ class Talk:
     self.whole = self.sung
     while self.until > clock() or self.hears_him: await asyncio.sleep(0.05)
 
-  # What the page shows.
   def works(self):
     """Who works on what he waits for, and since when. What waits for a person is no work."""
     for one in self.states[SESSION]["runs"]:
@@ -445,7 +486,7 @@ class Talk:
       elif one["by"] and one.get("to", "")[:1] != "@" and self.others.get(one.get("to"), {"does": "works"})["does"] in ("works", "waits"): yield self.others.get(one.get("to"), {"name": "furb"})["name"], one["since"]
 
   async def pulse(self):
-    """Each second how it stands. When he waits long for somebody or for the voice itself a soft sound says so: after 8 s, then each time much later."""
+    """Each second how it stands, and a soft sound when he waits long."""
     life, was, sign = None, 0, WAIT
     for n in itertools.count():
       await asyncio.sleep(1)
@@ -502,7 +543,7 @@ class Talk:
         if self.mouth: self.mouth.cancel()
         phone.out.clear()
         row, unheard, unsent = self.kept.get("begun") or (0, 0, 0)
-        self.begun = row, unsent if given["epoch"] else unheard  # a phone that was in a call all the while goes on with the sound that it has
+        self.begun = row, unsent if given["epoch"] else unheard  # a phone in a call all along keeps its sound
         self.queue, self.text, self.until = [*self.owed], "", 0
         self.held = ""
         for n, text in self.owed.items(): phone.tell("furb", n=n, text=text)
@@ -552,7 +593,7 @@ class Site:
         break
       (KEPT / "open").write_text(f"Another program holds port {port} of this machine: `lsof -i :{port}` names it. End it, or change kits.voice.port in /settings: the page then opens by itself.")
       await asyncio.sleep(2)
-    self.newer = asyncio.create_task(newer(self.talk))
+    self.newer = self.talk.begins(newer(self.talk))
     local, program = f"http://127.0.0.1:{port}", shutil.which("tailscale") or "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
     while True:
       why = "install Tailscale on it and on your phone"
@@ -562,7 +603,7 @@ class Site:
         with contextlib.suppress(ValueError, KeyError):
           state = json.loads(why)
           self.name, self.owner = state["Self"]["DNSName"].rstrip("."), state["User"][str(state["Self"]["UserID"])]["LoginName"]
-          subprocess.run(["pkill", "-f", f"serve --https={port} {local}"])  # on a Mac tailscale is a shell around the program, which a signal to it leaves alive
+          subprocess.run(["pkill", "-f", f"serve --https={port} {local}"])  # a signal to tailscale's shell on a Mac leaves it alive
           serving = await asyncio.create_subprocess_exec(program, "serve", f"--https={port}", local, stdin=subprocess.DEVNULL, stdout=-1, stderr=-2)
           url = f"https://{self.name}:{port}"
           (KEPT / "open").write_text(f"Open {url} on your phone, signed in to Tailscale as {self.owner}. On this machine: {local}\n\n{code(url)}")

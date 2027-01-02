@@ -1,6 +1,6 @@
 title = "Voice"
 about = "Lets you talk with a session from your phone. You speak out loud and hear its answers while the work goes on."
-size = { tokens = 34000, why = "the server of the talk, the page of the phone, and its play. An answer goes on where it broke off, and the voice does not hear itself" }
+size = { tokens = 34707, why = "the server of the talk, the page of the phone, and its play. An answer goes on where it broke off, and the voice does not hear itself" }
 
 [settings.model]
 title = "Model that answers"
@@ -43,4 +43,10 @@ about = "Open on this machine alone. Tailscale passes it on to your phone"
 title = "Model that hears you"
 type = "text"
 default = "elevenlabs/scribe-v2"
-about = "The OpenRouter model that writes down what you say. It uses the key of your OpenRouter account in furb, else OPENROUTER_API_KEY"
+about = "The OpenRouter model that writes down what you say, by your key in furb or OPENROUTER_API_KEY. A lent computer/model and a comma before it is asked first"
+
+[settings.speaking]
+title = "Your own model that speaks"
+type = "text"
+default = ""
+about = "A lent computer/model. While it is away, the voice above speaks"

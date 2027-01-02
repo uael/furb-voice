@@ -325,7 +325,7 @@ function hear({ is_, text, n, left, rate: hz }) {
     case "cut": if (call) cut(call); [now.hearing, now.writing] = [false, true]; unheard(n, left); break;
     case "sent": case "waits": now.asked = true; now.writing = false; add(is_ === "sent" ? "you" : "you held", text, now.draft); now.draft = now.words = undefined; cue("taken"); break;
     case "beside": beside(text); break;
-    case "error": add("error", text);
+    case "error": add("error", text); cue("lost");
   }
   paint();
 }
